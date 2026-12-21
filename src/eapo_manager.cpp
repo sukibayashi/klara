@@ -1,5 +1,8 @@
 #include "eapo_manager.h"
 #include "app_config.h"
+#include "../apo/klara_apo_common.h"
+
+#include <windows.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -11,8 +14,33 @@ namespace audiohub {
 namespace fs = std::filesystem;
 
 namespace {
+
 constexpr const wchar_t* kBypassSentinel = L"__BYPASS__";
+
+bool atomicWriteFile(const fs::path& targetPath, const std::string& content) {
+    fs::path tmpPath = targetPath;
+    tmpPath += L".tmp";
+    {
+        std::ofstream out(tmpPath, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) return false;
+        out.write(content.data(), static_cast<std::streamsize>(content.size()));
+        out.flush();
+        if (!out.good()) return false;
+    }
+    if (MoveFileExW(tmpPath.c_str(), targetPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        return true;
+    }
+    // Fallback direct write if atomic rename denied
+    std::error_code ec;
+    fs::remove(tmpPath, ec);
+    std::ofstream direct(targetPath, std::ios::binary | std::ios::trunc);
+    if (!direct.is_open()) return false;
+    direct.write(content.data(), static_cast<std::streamsize>(content.size()));
+    direct.flush();
+    return direct.good();
 }
+
+} // namespace
 
 EapoManager::EapoManager(std::wstring localProfilesDir, std::wstring eapoConfigDir)
     : localProfilesDir_(std::move(localProfilesDir)),
@@ -24,9 +52,26 @@ void EapoManager::setDirectories(const std::wstring& localProfilesDir, const std
     lastApplied_.clear();
 }
 
+bool EapoManager::isKlaraApoReady() const {
+    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr + L"\\InprocServer32";
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+        return false;
+    }
+    RegCloseKey(hKey);
+    std::error_code ec;
+    return fs::exists(klara_apo::kInstalledDllPath, ec) && fs::is_directory(klara_apo::kProgramDataDir, ec);
+}
+
 bool EapoManager::isEapoAvailable() const {
     std::error_code ec;
     return fs::is_directory(fs::path(eapoConfigDir_), ec);
+}
+
+EqBackendKind EapoManager::activeBackend() const {
+    if (isKlaraApoReady()) return EqBackendKind::KlaraApo;
+    if (isEapoAvailable()) return EqBackendKind::EqualizerApo;
+    return EqBackendKind::None;
 }
 
 std::vector<std::wstring> EapoManager::listLocalProfileFiles() const {
@@ -50,7 +95,7 @@ std::vector<std::wstring> EapoManager::listLocalProfileFiles() const {
     return profiles;
 }
 
-void EapoManager::ensureBackupOnce() const {
+void EapoManager::ensureEapoBackupOnce() const {
     fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
     fs::path bakPath = fs::path(eapoConfigDir_) / L"config.txt.audiohub_backup";
     std::error_code ec;
@@ -59,37 +104,53 @@ void EapoManager::ensureBackupOnce() const {
     }
 }
 
+bool EapoManager::writeTargetPayload(const std::string& payloadUtf8, bool isEnglish, std::wstring& outError) const {
+    const EqBackendKind backend = activeBackend();
+    if (backend == EqBackendKind::KlaraApo) {
+        if (!atomicWriteFile(klara_apo::kLiveEqPath, payloadUtf8)) {
+            outError = isEnglish
+                ? L"Failed to write KlaraAPO live_eq.txt (reinstall KlaraAPO to repair permissions)."
+                : L"无法写入 KlaraAPO 实时配置 live_eq.txt（请重新安装 KlaraAPO 修复目录权限）。";
+            return false;
+        }
+        return true;
+    }
+
+    if (backend == EqBackendKind::EqualizerApo) {
+        ensureEapoBackupOnce();
+        fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
+        std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
+        if (!out.is_open()) {
+            outError = isEnglish
+                ? L"Failed to write Equalizer APO config.txt (check permissions)."
+                : L"无法写入 Equalizer APO config.txt（请检查权限）。";
+            return false;
+        }
+        out.write(payloadUtf8.data(), static_cast<std::streamsize>(payloadUtf8.size()));
+        out.flush();
+        if (!out.good()) {
+            outError = isEnglish
+                ? L"Write error on Equalizer APO config.txt."
+                : L"写入 Equalizer APO config.txt 失败。";
+            return false;
+        }
+        return true;
+    }
+
+    outError = isEnglish
+        ? L"KlaraAPO not installed yet. Click 'KlaraAPO Engine' to install on your headphones."
+        : L"尚未安装 KlaraAPO 独立引擎，请点击「KlaraAPO 引擎」一键安装到耳机。";
+    return false;
+}
+
 bool EapoManager::applyBypass(bool isEnglish, std::wstring& outError) {
     if (lastApplied_ == kBypassSentinel) {
         return true;
     }
-    if (!isEapoAvailable()) {
-        outError = isEnglish
-            ? (L"Equalizer APO folder not found: " + eapoConfigDir_)
-            : (L"找不到 Equalizer APO 配置目录: " + eapoConfigDir_);
+    const std::string payload = "# Managed by Klara (EQ Bypassed - Raw Headphone Audio)\r\nBypass: ON\r\n";
+    if (!writeTargetPayload(payload, isEnglish, outError)) {
         return false;
     }
-
-    ensureBackupOnce();
-
-    fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
-    std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        outError = isEnglish
-            ? L"Failed to write Equalizer APO config.txt (check permissions)."
-            : L"无法写入 Equalizer APO config.txt（请检查权限）。";
-        return false;
-    }
-
-    out << "# Managed by Klara (EQ Bypassed - Raw Headphone Audio)\r\n";
-    out.flush();
-    if (!out.good()) {
-        outError = isEnglish
-            ? L"Write error on Equalizer APO config.txt."
-            : L"写入 Equalizer APO config.txt 失败。";
-        return false;
-    }
-
     lastApplied_ = kBypassSentinel;
     return true;
 }
@@ -113,76 +174,28 @@ bool EapoManager::applyLocalProfile(const std::wstring& localFileName, bool isEn
         return false;
     }
     std::ostringstream ss;
+    ss << "# Managed by Klara (Local EQ: " << ConfigStore::wideToUtf8(localFileName) << ")\r\n";
     ss << in.rdbuf();
-    std::string eqContent = ss.str();
+    std::string payload = ss.str();
+    if (!payload.empty() && payload.back() != '\n') payload += "\r\n";
 
-    if (!isEapoAvailable()) {
-        outError = isEnglish
-            ? (L"Equalizer APO folder not found: " + eapoConfigDir_)
-            : (L"找不到 Equalizer APO 配置目录: " + eapoConfigDir_);
+    if (!writeTargetPayload(payload, isEnglish, outError)) {
         return false;
     }
-
-    ensureBackupOnce();
-
-    fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
-    std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        outError = isEnglish
-            ? L"Failed to write Equalizer APO config.txt (check permissions)."
-            : L"无法写入 Equalizer APO config.txt（请检查权限）。";
-        return false;
-    }
-
-    out << "# Managed by Klara (Local EQ: " << ConfigStore::wideToUtf8(localFileName) << ")\r\n";
-    out << eqContent;
-    if (!eqContent.empty() && eqContent.back() != '\n') {
-        out << "\r\n";
-    }
-    out.flush();
-
-    if (!out.good()) {
-        outError = isEnglish
-            ? L"Write error on Equalizer APO config.txt."
-            : L"写入 Equalizer APO config.txt 失败。";
-        return false;
-    }
-
     lastApplied_ = localFileName;
     return true;
 }
 
 bool EapoManager::applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError) {
-    if (!isEapoAvailable()) {
-        outError = isEnglish
-            ? (L"Equalizer APO folder not found: " + eapoConfigDir_)
-            : (L"找不到 Equalizer APO 配置目录: " + eapoConfigDir_);
+    std::ostringstream ss;
+    ss << "# Managed by Klara (Live Preview: " << ConfigStore::wideToUtf8(labelName) << ")\r\n";
+    ss << contentUtf8;
+    std::string payload = ss.str();
+    if (!payload.empty() && payload.back() != '\n') payload += "\r\n";
+
+    if (!writeTargetPayload(payload, isEnglish, outError)) {
         return false;
     }
-
-    ensureBackupOnce();
-
-    fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
-    std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-        outError = isEnglish
-            ? L"Failed to write Equalizer APO config.txt."
-            : L"无法写入 Equalizer APO config.txt。";
-        return false;
-    }
-
-    out << "# Managed by Klara (Live Preview: " << ConfigStore::wideToUtf8(labelName) << ")\r\n";
-    out << contentUtf8;
-    if (!contentUtf8.empty() && contentUtf8.back() != '\n') {
-        out << "\r\n";
-    }
-    out.flush();
-
-    if (!out.good()) {
-        outError = isEnglish ? L"Write error on Equalizer APO config.txt." : L"写入 Equalizer APO 失败。";
-        return false;
-    }
-
     lastApplied_ = L"__LIVE__";
     return true;
 }

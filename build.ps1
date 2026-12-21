@@ -17,4 +17,9 @@ if ($LASTEXITCODE -ne 0) {
 $exe = Join-Path $buildDir "Release\Klara.exe"
 $rootExe = Join-Path $root "Klara.exe"
 Copy-Item -Path $exe -Destination $rootExe -Force
-Write-Host "Build succeeded: $rootExe"
+
+$apoDll = Join-Path $buildDir "Release\KlaraAPO.dll"
+$rootApoDll = Join-Path $root "KlaraAPO.dll"
+Copy-Item -Path $apoDll -Destination $rootApoDll -Force
+
+Write-Host "Build succeeded: $rootExe + $rootApoDll"

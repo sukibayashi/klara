@@ -5,6 +5,12 @@
 
 namespace audiohub {
 
+enum class EqBackendKind {
+    None = 0,
+    KlaraApo = 1,       // Standalone KlaraAPO.dll (C:\ProgramData\Klara\live_eq.txt)
+    EqualizerApo = 2    // Legacy fallback if KlaraAPO is not yet installed
+};
+
 class EapoManager {
 public:
     EapoManager(std::wstring localProfilesDir = {},
@@ -14,24 +20,29 @@ public:
     const std::wstring& localProfilesDir() const { return localProfilesDir_; }
     const std::wstring& eapoConfigDir() const { return eapoConfigDir_; }
 
+    // Detect active backend: prefers standalone KlaraAPO.dll, falls back to Equalizer APO if present
+    EqBackendKind activeBackend() const;
+    bool isKlaraApoReady() const;
     bool isEapoAvailable() const;
 
     // Scans ONLY our local eq_profiles folder
     std::vector<std::wstring> listLocalProfileFiles() const;
 
-    // Writes the selected local EQ file contents into Equalizer APO's config.txt
+    // Writes the selected local EQ file contents to active backend (KlaraAPO live_eq.txt or EAPO config.txt)
     bool applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError, bool forceWrite = false);
 
-    // Live-applies unsaved EQ text content directly to Equalizer APO for real-time auditioning
+    // Live-applies unsaved EQ text content directly for real-time auditioning
     bool applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError);
 
-    // Clears Equalizer APO's config.txt to pure comment -> 100% raw headphone sound (Bypass)
+    // Bypasses EQ -> 100% bit-transparent raw headphone sound
     bool applyBypass(bool isEnglish, std::wstring& outError);
 
     const std::wstring& lastAppliedProfile() const { return lastApplied_; }
+    void clearCache() { lastApplied_.clear(); }
 
 private:
-    void ensureBackupOnce() const;
+    bool writeTargetPayload(const std::string& payloadUtf8, bool isEnglish, std::wstring& outError) const;
+    void ensureEapoBackupOnce() const;
 
     std::wstring localProfilesDir_;
     std::wstring eapoConfigDir_;

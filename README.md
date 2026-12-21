@@ -2,13 +2,14 @@
 
 > 极简、轻巧、反作弊安全的 Windows 桌面音频与麦克风处理工具（C++20 / Dear ImGui + DX11 / WASAPI）
 
-![Version](https://img.shields.io/badge/version-v1.1.9-0ea5e9)
+![Version](https://img.shields.io/badge/version-v1.1.10-0ea5e9)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
 ## 核心特性
 
-### 1. 耳机参数均衡器（EQ Studio）与自动切换（模式 A · 反作弊安全）
+### 1. 独立自研 KlaraAPO 耳机引擎 & 图形化 EQ 调音台（模式 A · 反作弊安全）
+- **完全脱离 Equalizer APO 依赖**：内置自研原生 Windows APO 插件 `KlaraAPO.dll`（静态 CRT、64 位双精度级联双二阶滤波、无锁三缓冲热重载、6 ms 无爆音交叉淡入淡出），支持一键安装到指定耳机/音箱并在卸载时 100% 二进制无损还原原始 `FxProperties`。
 - **图形化参数 EQ 调音台**：融合 **SteelSeries GG** 对数频率响应曲线（可拖拽彩色频段节点、滚轮调 Q 值）与 **Realtek Audio Console** 竖向发光推子（悬停/拖动气泡实时显示 dB），并支持自定义 `Preamp`、滤波类型（`PK / LS / HS / LP / HP`）、频率 `Hz`、增益 `dB` 与 `Q` 值。
 - **独立创建与实时试听 `.txt`**：支持新建、实时试听、保存、另存为与删除本地 `eq_profiles\` 文件夹内的 Equalizer APO 标准 `.txt` 预设。
 - **4 种模式一键切换**：`关闭 EQ (耳机原声)` / `自动检测游戏` / `强制一般 EQ` / `强制游戏 EQ`。
@@ -39,5 +40,6 @@
 ```
 
 ## 版本记录
+- **v1.1.10**：独立自研 Windows 系统级音频引擎 `KlaraAPO.dll`（64 位浮点级联 biquad + 6 ms 无爆音切换 + 零 CPU 文件热监听 + 一键 UAC 安装/无损卸载备份），彻底脱离 Equalizer APO 依赖；修复浅色主题卡片底色串色与部分界面缺字问题。
 - **v1.1.9**：全新横向双栏现代界面（Dear ImGui + DX11，托盘驻留 0% GPU）、暗色/浅色双主题一键切换、图形化参数 EQ 编辑器（对数频响曲线 + Realtek 竖向推子 + 自定义 Hz/dB/Q + 本地 `.txt` 新建/试听/保存）、麦克风 ClearCast 实时波形与视觉统一的 2D 声色画板。
 - **v1.1.8**：首个 GitHub 完整稳定基线版（双引擎 AI 降噪、房间去回声、两步自由朗读校准、专业人声美化、7 种轻量趣味变声、游戏自动 EQ 切换）。

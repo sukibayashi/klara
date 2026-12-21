@@ -1,0 +1,944 @@
+#include "klara_apo_installer.h"
+#include "app_config.h"
+#include "../apo/klara_apo_common.h"
+
+#include <windows.h>
+#include <aclapi.h>
+#include <mmdeviceapi.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include <sddl.h>
+#include <shellapi.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace audiohub {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+constexpr const wchar_t* kRenderRegBase =
+    L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render\\";
+
+// Property value names inside FxProperties
+constexpr const wchar_t* kPropLfx           = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},1";
+constexpr const wchar_t* kPropGfx           = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},2";
+constexpr const wchar_t* kPropSfx           = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5";
+constexpr const wchar_t* kPropMfx           = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},6";
+constexpr const wchar_t* kPropEfx           = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},7";
+constexpr const wchar_t* kPropCompositeEfx  = L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},15";
+constexpr const wchar_t* kPropEfxModes      = L"{d3993a3f-99c2-4402-b5ec-a92a0367664b},7";
+constexpr const wchar_t* kPropDisableSysFx  = L"{1da5d803-d492-4edd-8c23-e0c0ffee7f0e},5";
+
+bool iequalsW(const std::wstring& a, const std::wstring& b) {
+    return ConfigStore::toLower(a) == ConfigStore::toLower(b);
+}
+
+bool containsClsidCaseInsensitive(const std::wstring& haystack, const wchar_t* needle) {
+    return ConfigStore::toLower(haystack).find(ConfigStore::toLower(needle)) != std::wstring::npos;
+}
+
+std::vector<std::wstring> readRegMultiSz(HKEY hKey, const wchar_t* valName) {
+    std::vector<std::wstring> out;
+    DWORD type = 0;
+    DWORD bytes = 0;
+    if (RegQueryValueExW(hKey, valName, nullptr, &type, nullptr, &bytes) != ERROR_SUCCESS || bytes == 0) {
+        return out;
+    }
+    if (type == REG_SZ || type == REG_EXPAND_SZ) {
+        std::wstring s(bytes / sizeof(wchar_t), L'\0');
+        if (RegQueryValueExW(hKey, valName, nullptr, &type, reinterpret_cast<LPBYTE>(s.data()), &bytes) == ERROR_SUCCESS) {
+            while (!s.empty() && s.back() == L'\0') s.pop_back();
+            if (!s.empty()) out.push_back(s);
+        }
+        return out;
+    }
+    if (type == REG_MULTI_SZ) {
+        std::vector<wchar_t> buf(bytes / sizeof(wchar_t) + 2, L'\0');
+        if (RegQueryValueExW(hKey, valName, nullptr, &type, reinterpret_cast<LPBYTE>(buf.data()), &bytes) == ERROR_SUCCESS) {
+            const wchar_t* p = buf.data();
+            while (*p) {
+                std::wstring item(p);
+                if (!item.empty()) out.push_back(item);
+                p += item.size() + 1;
+            }
+        }
+    }
+    return out;
+}
+
+bool writeRegSz(HKEY hKey, const wchar_t* valName, const std::wstring& val) {
+    return RegSetValueExW(
+        hKey, valName, 0, REG_SZ,
+        reinterpret_cast<const BYTE*>(val.c_str()),
+        static_cast<DWORD>((val.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
+bool writeRegMultiSz(HKEY hKey, const wchar_t* valName, const std::vector<std::wstring>& items) {
+    std::vector<wchar_t> buf;
+    for (const auto& s : items) {
+        buf.insert(buf.end(), s.begin(), s.end());
+        buf.push_back(L'\0');
+    }
+    buf.push_back(L'\0');
+    if (buf.size() == 1) buf.push_back(L'\0');
+    return RegSetValueExW(
+        hKey, valName, 0, REG_MULTI_SZ,
+        reinterpret_cast<const BYTE*>(buf.data()),
+        static_cast<DWORD>(buf.size() * sizeof(wchar_t))) == ERROR_SUCCESS;
+}
+
+EndpointApoState detectEndpointState(const std::wstring& guid) {
+    std::wstring fxPath = std::wstring(kRenderRegBase) + guid + L"\\FxProperties";
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxPath.c_str(), 0, KEY_READ, &hKey) != ERROR_SUCCESS) {
+        return EndpointApoState::NoneOrOem;
+    }
+
+    auto checkVals = [&](const wchar_t* prop) -> std::wstring {
+        auto list = readRegMultiSz(hKey, prop);
+        std::wstring joined;
+        for (const auto& s : list) joined += s + L" ";
+        return joined;
+    };
+
+    std::wstring allFx = checkVals(kPropEfx) + checkVals(kPropCompositeEfx) +
+                         checkVals(kPropLfx) + checkVals(kPropGfx) +
+                         checkVals(kPropSfx) + checkVals(kPropMfx);
+    RegCloseKey(hKey);
+
+    if (containsClsidCaseInsensitive(allFx, klara_apo::kClsidStr)) {
+        return EndpointApoState::KlaraInstalled;
+    }
+    if (containsClsidCaseInsensitive(allFx, klara_apo::kEapoPreMixClsid) ||
+        containsClsidCaseInsensitive(allFx, klara_apo::kEapoPostMixClsid)) {
+        return EndpointApoState::EqualizerApoInstalled;
+    }
+    return EndpointApoState::NoneOrOem;
+}
+
+bool enablePrivilege(const wchar_t* privName) {
+    HANDLE hToken = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken)) {
+        return false;
+    }
+    LUID luid{};
+    bool ok = false;
+    if (LookupPrivilegeValueW(nullptr, privName, &luid)) {
+        TOKEN_PRIVILEGES tp{};
+        tp.PrivilegeCount = 1;
+        tp.Privileges[0].Luid = luid;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        ok = (AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(tp), nullptr, nullptr) != FALSE) &&
+             (GetLastError() == ERROR_SUCCESS);
+    }
+    CloseHandle(hToken);
+    return ok;
+}
+
+// Take ownership of a TrustedInstaller-owned registry key and grant BUILTIN\Administrators full access
+bool takeRegistryKeyOwnership(HKEY root, const std::wstring& subKey) {
+    enablePrivilege(SE_TAKE_OWNERSHIP_NAME);
+    enablePrivilege(SE_RESTORE_NAME);
+    enablePrivilege(SE_BACKUP_NAME);
+
+    SID_IDENTIFIER_AUTHORITY ntAuth = SECURITY_NT_AUTHORITY;
+    PSID adminSid = nullptr;
+    if (!AllocateAndInitializeSid(&ntAuth, 2, SECURITY_BUILTIN_DOMAIN_RID, DOMAIN_ALIAS_RID_ADMINS,
+                                  0, 0, 0, 0, 0, 0, &adminSid)) {
+        return false;
+    }
+
+    bool ok = false;
+    HKEY hOwner = nullptr;
+    if (RegOpenKeyExW(root, subKey.c_str(), 0, WRITE_OWNER, &hOwner) == ERROR_SUCCESS) {
+        if (SetSecurityInfo(hOwner, SE_REGISTRY_KEY, OWNER_SECURITY_INFORMATION,
+                            adminSid, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+            ok = true;
+        }
+        RegCloseKey(hOwner);
+    }
+
+    if (ok) {
+        HKEY hDacl = nullptr;
+        if (RegOpenKeyExW(root, subKey.c_str(), 0, READ_CONTROL | WRITE_DAC, &hDacl) == ERROR_SUCCESS) {
+            PACL oldDacl = nullptr;
+            PSECURITY_DESCRIPTOR sd = nullptr;
+            if (GetSecurityInfo(hDacl, SE_REGISTRY_KEY, DACL_SECURITY_INFORMATION,
+                                nullptr, nullptr, &oldDacl, nullptr, &sd) == ERROR_SUCCESS) {
+                EXPLICIT_ACCESSW ea{};
+                ea.grfAccessPermissions = KEY_ALL_ACCESS;
+                ea.grfAccessMode = GRANT_ACCESS;
+                ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
+                ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+                ea.Trustee.TrusteeType = TRUSTEE_IS_GROUP;
+                ea.Trustee.ptstrName = reinterpret_cast<LPWSTR>(adminSid);
+
+                PACL newDacl = nullptr;
+                if (SetEntriesInAclW(1, &ea, oldDacl, &newDacl) == ERROR_SUCCESS) {
+                    ok = (SetSecurityInfo(hDacl, SE_REGISTRY_KEY, DACL_SECURITY_INFORMATION,
+                                          nullptr, nullptr, newDacl, nullptr) == ERROR_SUCCESS);
+                    LocalFree(newDacl);
+                }
+                if (sd) LocalFree(sd);
+            }
+            RegCloseKey(hDacl);
+        }
+    }
+
+    FreeSid(adminSid);
+    return ok;
+}
+
+// Configure C:\ProgramData\Klara permissions so:
+// - BUILTIN\Users can read/write live_eq.txt without Admin
+// - NT AUTHORITY\LOCAL SERVICE (audiodg.exe) can load KlaraAPO.dll, read live_eq.txt, write apo_status.txt
+// - ALL APPLICATION PACKAGES (S-1-15-2-1) can read/execute KlaraAPO.dll (required by Win10/11 APO host)
+bool configureProgramDataPermissions(const std::wstring& dirPath) {
+    PSID sidUsers = nullptr;
+    PSID sidLocalService = nullptr;
+    PSID sidAppPackages = nullptr;
+    PSID sidAdmins = nullptr;
+
+    ConvertStringSidToSidW(L"S-1-5-32-545", &sidUsers);        // BUILTIN\Users
+    ConvertStringSidToSidW(L"S-1-5-19", &sidLocalService);     // NT AUTHORITY\LOCAL SERVICE
+    ConvertStringSidToSidW(L"S-1-15-2-1", &sidAppPackages);    // ALL APPLICATION PACKAGES
+    ConvertStringSidToSidW(L"S-1-5-32-544", &sidAdmins);       // BUILTIN\Administrators
+
+    EXPLICIT_ACCESSW eas[4]{};
+    int count = 0;
+
+    auto addAce = [&](PSID sid, DWORD perms) {
+        if (!sid) return;
+        EXPLICIT_ACCESSW& ea = eas[count++];
+        ea.grfAccessPermissions = perms;
+        ea.grfAccessMode = GRANT_ACCESS;
+        ea.grfInheritance = OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE;
+        ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+        ea.Trustee.TrusteeType = TRUSTEE_IS_UNKNOWN;
+        ea.Trustee.ptstrName = reinterpret_cast<LPWSTR>(sid);
+    };
+
+    addAce(sidAdmins, FILE_ALL_ACCESS);
+    addAce(sidUsers, FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE);
+    addAce(sidLocalService, FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE);
+    addAce(sidAppPackages, FILE_GENERIC_READ | FILE_GENERIC_EXECUTE);
+
+    PACL newDacl = nullptr;
+    bool ok = false;
+    if (count > 0 && SetEntriesInAclW(count, eas, nullptr, &newDacl) == ERROR_SUCCESS) {
+        std::wstring mutablePath = dirPath;
+        DWORD rc = SetNamedSecurityInfoW(
+            mutablePath.data(), SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION, nullptr, nullptr, newDacl, nullptr);
+        ok = (rc == ERROR_SUCCESS);
+        LocalFree(newDacl);
+    }
+
+    if (sidUsers) LocalFree(sidUsers);
+    if (sidLocalService) LocalFree(sidLocalService);
+    if (sidAppPackages) LocalFree(sidAppPackages);
+    if (sidAdmins) LocalFree(sidAdmins);
+    return ok;
+}
+
+bool backupFxProperties(HKEY hFxKey, const std::wstring& backupFile) {
+    if (fs::exists(backupFile)) {
+        return true; // Never overwrite original pre-Klara backup!
+    }
+
+    DWORD valCount = 0, maxNameLen = 0, maxDataLen = 0;
+    if (RegQueryInfoKeyW(hFxKey, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                         &valCount, &maxNameLen, &maxDataLen, nullptr, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+
+    std::ofstream out(backupFile, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+
+    const char magic[4] = {'K', 'A', 'P', 'O'};
+    const uint32_t ver = 1;
+    out.write(magic, 4);
+    out.write(reinterpret_cast<const char*>(&ver), sizeof(ver));
+
+    struct SavedVal {
+        std::wstring name;
+        DWORD type = 0;
+        std::vector<BYTE> data;
+    };
+    std::vector<SavedVal> entries;
+
+    std::vector<wchar_t> nameBuf(maxNameLen + 2);
+    std::vector<BYTE> dataBuf(maxDataLen + 4);
+    for (DWORD i = 0; i < valCount; ++i) {
+        DWORD nLen = static_cast<DWORD>(nameBuf.size());
+        DWORD dLen = static_cast<DWORD>(dataBuf.size());
+        DWORD type = 0;
+        if (RegEnumValueW(hFxKey, i, nameBuf.data(), &nLen, nullptr, &type, dataBuf.data(), &dLen) == ERROR_SUCCESS) {
+            SavedVal sv;
+            sv.name.assign(nameBuf.data(), nLen);
+            sv.type = type;
+            sv.data.assign(dataBuf.begin(), dataBuf.begin() + dLen);
+            entries.push_back(std::move(sv));
+        }
+    }
+
+    uint32_t count = static_cast<uint32_t>(entries.size());
+    out.write(reinterpret_cast<const char*>(&count), sizeof(count));
+    for (const auto& sv : entries) {
+        uint32_t nChars = static_cast<uint32_t>(sv.name.size());
+        uint32_t dBytes = static_cast<uint32_t>(sv.data.size());
+        out.write(reinterpret_cast<const char*>(&nChars), sizeof(nChars));
+        if (nChars > 0) out.write(reinterpret_cast<const char*>(sv.name.data()), nChars * sizeof(wchar_t));
+        out.write(reinterpret_cast<const char*>(&sv.type), sizeof(sv.type));
+        out.write(reinterpret_cast<const char*>(&dBytes), sizeof(dBytes));
+        if (dBytes > 0) out.write(reinterpret_cast<const char*>(sv.data.data()), dBytes);
+    }
+    return out.good();
+}
+
+bool restoreFxProperties(HKEY hFxKey, const std::wstring& backupFile) {
+    std::ifstream in(backupFile, std::ios::binary);
+    if (!in.is_open()) return false;
+
+    char magic[4] = {};
+    uint32_t ver = 0, count = 0;
+    in.read(magic, 4);
+    in.read(reinterpret_cast<char*>(&ver), sizeof(ver));
+    in.read(reinterpret_cast<char*>(&count), sizeof(count));
+    if (!in.good() || std::memcmp(magic, "KAPO", 4) != 0 || ver != 1 || count > 2048) {
+        return false;
+    }
+
+    // Clear all current values first
+    DWORD valCount = 0, maxNameLen = 0;
+    if (RegQueryInfoKeyW(hFxKey, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr,
+                         &valCount, &maxNameLen, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+        std::vector<std::wstring> toDelete;
+        std::vector<wchar_t> nameBuf(maxNameLen + 2);
+        for (DWORD i = 0; i < valCount; ++i) {
+            DWORD nLen = static_cast<DWORD>(nameBuf.size());
+            if (RegEnumValueW(hFxKey, i, nameBuf.data(), &nLen, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS) {
+                toDelete.emplace_back(nameBuf.data(), nLen);
+            }
+        }
+        for (const auto& n : toDelete) {
+            RegDeleteValueW(hFxKey, n.c_str());
+        }
+    }
+
+    for (uint32_t i = 0; i < count; ++i) {
+        uint32_t nChars = 0, dBytes = 0;
+        DWORD type = 0;
+        in.read(reinterpret_cast<char*>(&nChars), sizeof(nChars));
+        std::wstring name(nChars, L'\0');
+        if (nChars > 0) in.read(reinterpret_cast<char*>(name.data()), nChars * sizeof(wchar_t));
+        in.read(reinterpret_cast<char*>(&type), sizeof(type));
+        in.read(reinterpret_cast<char*>(&dBytes), sizeof(dBytes));
+        std::vector<BYTE> data(dBytes);
+        if (dBytes > 0) in.read(reinterpret_cast<char*>(data.data()), dBytes);
+        if (!in.good()) return false;
+
+        RegSetValueExW(hFxKey, name.c_str(), 0, type,
+                       data.empty() ? nullptr : data.data(), dBytes);
+    }
+    return true;
+}
+
+bool stopAudioService() {
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) return false;
+    SC_HANDLE svc = OpenServiceW(scm, L"Audiosrv", SERVICE_STOP | SERVICE_QUERY_STATUS);
+    if (!svc) {
+        CloseServiceHandle(scm);
+        return false;
+    }
+
+    SERVICE_STATUS_PROCESS ssp{};
+    DWORD needed = 0;
+    if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed)) {
+        if (ssp.dwCurrentState != SERVICE_STOPPED) {
+            SERVICE_STATUS st{};
+            ControlService(svc, SERVICE_CONTROL_STOP, &st);
+            for (int i = 0; i < 40; ++i) {
+                Sleep(150);
+                if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed) &&
+                    ssp.dwCurrentState == SERVICE_STOPPED) {
+                    break;
+                }
+            }
+        }
+    }
+
+    bool stopped = (ssp.dwCurrentState == SERVICE_STOPPED);
+    CloseServiceHandle(svc);
+    CloseServiceHandle(scm);
+    // Give audiodg.exe a brief moment to release DLL handles cleanly
+    Sleep(250);
+    return stopped;
+}
+
+bool startAudioService() {
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) return false;
+    SC_HANDLE svc = OpenServiceW(scm, L"Audiosrv", SERVICE_START | SERVICE_QUERY_STATUS);
+    if (!svc) {
+        CloseServiceHandle(scm);
+        return false;
+    }
+
+    StartServiceW(svc, 0, nullptr);
+    SERVICE_STATUS_PROCESS ssp{};
+    DWORD needed = 0;
+    for (int i = 0; i < 40; ++i) {
+        Sleep(150);
+        if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed) &&
+            ssp.dwCurrentState == SERVICE_RUNNING) {
+            break;
+        }
+    }
+
+    bool running = (ssp.dwCurrentState == SERVICE_RUNNING);
+    CloseServiceHandle(svc);
+    CloseServiceHandle(scm);
+    return running;
+}
+
+bool registerKlaraApoComAndAudioEngine(const std::wstring& dllPath) {
+    // 1. HKLM\SOFTWARE\Classes\CLSID\{CLSID}
+    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr;
+    HKEY hKey = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    writeRegSz(hKey, nullptr, klara_apo::kFriendlyName);
+
+    HKEY hInproc = nullptr;
+    if (RegCreateKeyExW(hKey, L"InprocServer32", 0, nullptr, 0, KEY_WRITE, nullptr, &hInproc, nullptr) != ERROR_SUCCESS) {
+        RegCloseKey(hKey);
+        return false;
+    }
+    writeRegSz(hInproc, nullptr, dllPath);
+    writeRegSz(hInproc, L"ThreadingModel", L"Both");
+    RegCloseKey(hInproc);
+    RegCloseKey(hKey);
+
+    // 2. HKLM\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{CLSID}
+    std::wstring apoKey = std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, apoKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
+        return false;
+    }
+    auto setDw = [&](const wchar_t* name, DWORD v) {
+        RegSetValueExW(hKey, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof(DWORD));
+    };
+
+    writeRegSz(hKey, L"FriendlyName", klara_apo::kFriendlyName);
+    writeRegSz(hKey, L"Copyright", klara_apo::kCopyright);
+    setDw(L"MajorVersion", 1);
+    setDw(L"MinorVersion", 0);
+    setDw(L"Flags", 15); // INPLACE | SAMPLESPERFRAME | FRAMESPERSECOND | BITSPERSAMPLE
+    setDw(L"MinInputConnections", 1);
+    setDw(L"MaxInputConnections", 1);
+    setDw(L"MinOutputConnections", 1);
+    setDw(L"MaxOutputConnections", 1);
+    setDw(L"MaxInstances", 0xFFFFFFFF);
+    setDw(L"NumAPOInterfaces", 1);
+    writeRegSz(hKey, L"APOInterface0", L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}");
+    RegCloseKey(hKey);
+    return true;
+}
+
+void unregisterKlaraApoComAndAudioEngine() {
+    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr;
+    std::wstring apoKey = std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr;
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, clsidKey.c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, apoKey.c_str());
+}
+
+} // namespace
+
+std::wstring KlaraApoInstaller::extractEndpointGuid(const std::wstring& fullDeviceId) {
+    // Device ID looks like "{0.0.0.00000000}.{9428828b-806d-447d-bbbb-5c811528d5c9}"
+    size_t dot = fullDeviceId.rfind(L".{");
+    if (dot != std::wstring::npos) {
+        return fullDeviceId.substr(dot + 1);
+    }
+    if (!fullDeviceId.empty() && fullDeviceId.front() == L'{') {
+        return fullDeviceId;
+    }
+    return {};
+}
+
+std::vector<RenderEndpointInfo> KlaraApoInstaller::enumerateRenderEndpoints() {
+    std::vector<RenderEndpointInfo> result;
+
+    IMMDeviceEnumerator* enumerator = nullptr;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                                  __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
+    if (FAILED(hr) || !enumerator) return result;
+
+    std::wstring defaultId;
+    IMMDevice* defDev = nullptr;
+    if (SUCCEEDED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &defDev)) && defDev) {
+        LPWSTR idStr = nullptr;
+        if (SUCCEEDED(defDev->GetId(&idStr)) && idStr) {
+            defaultId = idStr;
+            CoTaskMemFree(idStr);
+        }
+        defDev->Release();
+    }
+
+    IMMDeviceCollection* col = nullptr;
+    if (SUCCEEDED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &col)) && col) {
+        UINT count = 0;
+        col->GetCount(&count);
+        for (UINT i = 0; i < count; ++i) {
+            IMMDevice* dev = nullptr;
+            if (FAILED(col->Item(i, &dev)) || !dev) continue;
+
+            RenderEndpointInfo info;
+            LPWSTR idStr = nullptr;
+            if (SUCCEEDED(dev->GetId(&idStr)) && idStr) {
+                info.fullId = idStr;
+                info.guid = extractEndpointGuid(info.fullId);
+                info.isDefault = iequalsW(info.fullId, defaultId);
+                CoTaskMemFree(idStr);
+            }
+
+            IPropertyStore* store = nullptr;
+            if (SUCCEEDED(dev->OpenPropertyStore(STGM_READ, &store)) && store) {
+                PROPVARIANT pv;
+                PropVariantInit(&pv);
+                if (SUCCEEDED(store->GetValue(PKEY_Device_FriendlyName, &pv)) && pv.vt == VT_LPWSTR && pv.pwszVal) {
+                    info.friendlyName = pv.pwszVal;
+                }
+                PropVariantClear(&pv);
+                store->Release();
+            }
+
+            if (!info.guid.empty()) {
+                info.apoState = detectEndpointState(info.guid);
+                result.push_back(std::move(info));
+            }
+            dev->Release();
+        }
+        col->Release();
+    }
+    enumerator->Release();
+
+    // Put default playback device first
+    std::stable_sort(result.begin(), result.end(), [](const RenderEndpointInfo& a, const RenderEndpointInfo& b) {
+        if (a.isDefault != b.isDefault) return a.isDefault > b.isDefault;
+        return a.friendlyName < b.friendlyName;
+    });
+    return result;
+}
+
+KlaraApoLiveStatus KlaraApoInstaller::queryStatus() {
+    KlaraApoLiveStatus st{};
+
+    // 1. Check COM registration
+    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr + L"\\InprocServer32";
+    HKEY hKey = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        st.dllRegistered = fs::exists(klara_apo::kInstalledDllPath);
+        RegCloseKey(hKey);
+    }
+
+    // 2. Check if any active render endpoint has KlaraAPO attached
+    auto endpoints = enumerateRenderEndpoints();
+    for (const auto& ep : endpoints) {
+        if (ep.apoState == EndpointApoState::KlaraInstalled) {
+            st.anyEndpointInstalled = true;
+            break;
+        }
+    }
+
+    // 3. Read live heartbeat written by KlaraAPO.dll inside audiodg.exe
+    std::ifstream in(klara_apo::kStatusPath);
+    if (in.is_open()) {
+        std::string line;
+        int active = 0;
+        DWORD apoPid = 0;
+        while (std::getline(in, line)) {
+            size_t eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = line.substr(0, eq);
+            std::string v = line.substr(eq + 1);
+            try {
+                if (k == "active") active = std::stoi(v);
+                else if (k == "sample_rate") st.sampleRate = std::stoi(v);
+                else if (k == "channels") st.channels = std::stoi(v);
+                else if (k == "filters") st.filterCount = std::stoi(v);
+                else if (k == "preamp_db") st.preampDb = std::stod(v);
+                else if (k == "bypass") st.bypassed = (std::stoi(v) != 0);
+                else if (k == "pid") apoPid = static_cast<DWORD>(std::stoul(v));
+            } catch (...) {}
+        }
+        if (active == 1 && st.anyEndpointInstalled && apoPid != 0) {
+            // Confirm that audiodg process is still alive (or simply trust fresh status when installed)
+            HANDLE hProc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, apoPid);
+            if (hProc) {
+                DWORD exitCode = 0;
+                if (GetExitCodeProcess(hProc, &exitCode) && exitCode == STILL_ACTIVE) {
+                    st.engineActiveInAudiodg = true;
+                }
+                CloseHandle(hProc);
+            } else if (GetLastError() == ERROR_ACCESS_DENIED) {
+                // audiodg.exe is PPL (Protected Process Light) -> ACCESS_DENIED proves the PID IS alive!
+                st.engineActiveInAudiodg = true;
+            }
+        }
+    }
+
+    return st;
+}
+
+bool KlaraApoInstaller::isProcessElevated() {
+    HANDLE hToken = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &hToken)) return false;
+    TOKEN_ELEVATION elev{};
+    DWORD cb = sizeof(elev);
+    bool elevated = false;
+    if (GetTokenInformation(hToken, TokenElevation, &elev, sizeof(elev), &cb)) {
+        elevated = (elev.TokenIsElevated != 0);
+    }
+    CloseHandle(hToken);
+    return elevated;
+}
+
+bool KlaraApoInstaller::runElevatedInstall(const std::wstring& endpointGuid, bool isEnglish, std::wstring& outMessage) {
+    if (endpointGuid.empty()) {
+        outMessage = isEnglish ? L"No playback device selected." : L"请先选择一个播放设备。";
+        return false;
+    }
+
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    std::wstring params = L"--install-apo \"" + endpointGuid + L"\"";
+
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exePath;
+    sei.lpParameters = params.c_str();
+    sei.nShow = SW_HIDE;
+
+    if (!ShellExecuteExW(&sei)) {
+        DWORD err = GetLastError();
+        if (err == ERROR_CANCELLED) {
+            outMessage = isEnglish ? L"Administrator authorization cancelled." : L"已取消管理员授权。";
+        } else {
+            outMessage = isEnglish ? L"Failed to launch elevated installer." : L"无法启动管理员安装进程。";
+        }
+        return false;
+    }
+
+    WaitForSingleObject(sei.hProcess, 25000);
+    DWORD exitCode = 1;
+    GetExitCodeProcess(sei.hProcess, &exitCode);
+    CloseHandle(sei.hProcess);
+
+    if (exitCode == 0) {
+        outMessage = isEnglish
+            ? L"KlaraAPO installed! Independent EQ engine is now active (no Equalizer APO needed)."
+            : L"KlaraAPO 独立音频引擎已安装并生效！已彻底脱离 Equalizer APO 依赖。";
+        return true;
+    }
+
+    outMessage = isEnglish
+        ? L"KlaraAPO installation failed. Check C:\\ProgramData\\Klara\\install.log."
+        : L"KlaraAPO 安装失败，请查看 C:\\ProgramData\\Klara\\install.log。";
+    return false;
+}
+
+bool KlaraApoInstaller::runElevatedUninstall(const std::wstring& endpointGuidOrAll, bool isEnglish, std::wstring& outMessage) {
+    wchar_t exePath[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, exePath, MAX_PATH);
+    std::wstring params = L"--uninstall-apo \"" + endpointGuidOrAll + L"\"";
+
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+    sei.lpVerb = L"runas";
+    sei.lpFile = exePath;
+    sei.lpParameters = params.c_str();
+    sei.nShow = SW_HIDE;
+
+    if (!ShellExecuteExW(&sei)) {
+        DWORD err = GetLastError();
+        outMessage = (err == ERROR_CANCELLED)
+            ? (isEnglish ? L"Administrator authorization cancelled." : L"已取消管理员授权。")
+            : (isEnglish ? L"Failed to launch elevated uninstaller." : L"无法启动管理员卸载进程。");
+        return false;
+    }
+
+    WaitForSingleObject(sei.hProcess, 25000);
+    DWORD exitCode = 1;
+    GetExitCodeProcess(sei.hProcess, &exitCode);
+    CloseHandle(sei.hProcess);
+
+    if (exitCode == 0) {
+        outMessage = isEnglish
+            ? L"KlaraAPO uninstalled and original audio device pipeline restored."
+            : L"KlaraAPO 已卸载，并已无损还原该播放设备的原始音频管线。";
+        return true;
+    }
+
+    outMessage = isEnglish
+        ? L"KlaraAPO uninstall failed. Check C:\\ProgramData\\Klara\\install.log."
+        : L"KlaraAPO 卸载失败，请查看 C:\\ProgramData\\Klara\\install.log。";
+    return false;
+}
+
+bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid, std::wstring& outLog) {
+    std::wostringstream log;
+    auto saveLog = [&]() {
+        outLog = log.str();
+        std::ofstream lf(std::wstring(klara_apo::kProgramDataDir) + L"\\install.log", std::ios::binary | std::ios::trunc);
+        if (lf.is_open()) lf << ConfigStore::wideToUtf8(outLog);
+    };
+
+    std::error_code ec;
+    fs::create_directories(klara_apo::kProgramDataDir, ec);
+    fs::create_directories(klara_apo::kBackupDir, ec);
+
+    // Find source KlaraAPO.dll next to Klara.exe
+    fs::path srcDll = fs::path(ConfigStore::getExeDirectory()) / L"KlaraAPO.dll";
+    if (!fs::exists(srcDll, ec)) {
+        log << L"ERROR: Source KlaraAPO.dll not found at: " << srcDll.wstring() << L"\n";
+        saveLog();
+        return false;
+    }
+
+    // Configure folder ACLs for Users + LOCAL SERVICE + ALL APPLICATION PACKAGES
+    if (!configureProgramDataPermissions(klara_apo::kProgramDataDir)) {
+        log << L"WARN: Failed to set ACLs on ProgramData\\Klara (continuing)\n";
+    }
+
+    // Stop AudioSrv so audiodg.exe releases any old KlaraAPO.dll handle and reloads cleanly afterwards
+    log << L"Stopping Audiosrv...\n";
+    stopAudioService();
+
+    // Copy KlaraAPO.dll to C:\ProgramData\Klara\KlaraAPO.dll
+    fs::path dstDll(klara_apo::kInstalledDllPath);
+    if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
+        // Fallback: rename locked file and retry
+        fs::path oldDll = dstDll;
+        oldDll += L".old";
+        fs::remove(oldDll, ec);
+        fs::rename(dstDll, oldDll, ec);
+        if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
+            log << L"ERROR: Failed to copy KlaraAPO.dll: " << ConfigStore::utf8ToWide(ec.message()) << L"\n";
+            startAudioService();
+            saveLog();
+            return false;
+        }
+    }
+    // Re-apply permissions to ensure copied DLL inherits LOCAL SERVICE + ALL APPLICATION PACKAGES Read/Exec
+    configureProgramDataPermissions(klara_apo::kProgramDataDir);
+
+    // Register COM CLSID + AudioProcessingObjects
+    if (!registerKlaraApoComAndAudioEngine(klara_apo::kInstalledDllPath)) {
+        log << L"ERROR: Failed to register COM/APO registry keys.\n";
+        startAudioService();
+        saveLog();
+        return false;
+    }
+
+    // Ensure initial live_eq.txt exists (bypass by default until Klara writes active profile)
+    if (!fs::exists(klara_apo::kLiveEqPath, ec)) {
+        std::ofstream f(klara_apo::kLiveEqPath, std::ios::binary | std::ios::trunc);
+        f << "# KlaraAPO Initial Live EQ\r\n";
+    }
+
+    // Attach KlaraAPO to target endpoint FxProperties
+    std::wstring epKeyPath = std::wstring(kRenderRegBase) + endpointGuid;
+    std::wstring fxKeyPath = epKeyPath + L"\\FxProperties";
+
+    // Create FxProperties key if absent (some basic USB DACs don't have it until an APO is installed)
+    takeRegistryKeyOwnership(HKEY_LOCAL_MACHINE, epKeyPath);
+    HKEY hFx = nullptr;
+    LONG rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, fxKeyPath.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &hFx, nullptr);
+    if (rc != ERROR_SUCCESS) {
+        takeRegistryKeyOwnership(HKEY_LOCAL_MACHINE, fxKeyPath);
+        rc = RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxKeyPath.c_str(), 0, KEY_ALL_ACCESS, &hFx);
+    }
+    if (rc != ERROR_SUCCESS || !hFx) {
+        log << L"ERROR: Failed to open FxProperties for " << endpointGuid << L" (err=" << rc << L")\n";
+        startAudioService();
+        saveLog();
+        return false;
+    }
+
+    // Backup original FxProperties BEFORE any modification!
+    std::wstring bakPath = std::wstring(klara_apo::kBackupDir) + L"\\" + endpointGuid + L".fxbin";
+    if (!backupFxProperties(hFx, bakPath)) {
+        log << L"ERROR: Failed to back up original FxProperties.\n";
+        RegCloseKey(hFx);
+        startAudioService();
+        saveLog();
+        return false;
+    }
+
+    // Remove conflicting legacy LFX/GFX (,1 and ,2) so modern Windows 10/11 EFX pipeline activates cleanly!
+    RegDeleteValueW(hFx, kPropLfx);
+    RegDeleteValueW(hFx, kPropGfx);
+
+    // Preserve any existing OEM EFX via CompositeFX (,15), or write clean single EFX (,7)
+    auto existingCompEfx = readRegMultiSz(hFx, kPropCompositeEfx);
+    auto existingSingleEfx = readRegMultiSz(hFx, kPropEfx);
+
+    if (!existingCompEfx.empty()) {
+        bool already = false;
+        for (const auto& c : existingCompEfx) {
+            if (iequalsW(c, klara_apo::kClsidStr)) already = true;
+        }
+        if (!already) existingCompEfx.push_back(klara_apo::kClsidStr);
+        writeRegMultiSz(hFx, kPropCompositeEfx, existingCompEfx);
+        RegDeleteValueW(hFx, kPropEfx);
+    } else if (!existingSingleEfx.empty() &&
+               !iequalsW(existingSingleEfx[0], klara_apo::kClsidStr) &&
+               !iequalsW(existingSingleEfx[0], klara_apo::kEapoPreMixClsid) &&
+               !iequalsW(existingSingleEfx[0], klara_apo::kEapoPostMixClsid)) {
+        // Chain OEM EFX + KlaraAPO via CompositeFX!
+        std::vector<std::wstring> chain = {existingSingleEfx[0], klara_apo::kClsidStr};
+        writeRegMultiSz(hFx, kPropCompositeEfx, chain);
+        RegDeleteValueW(hFx, kPropEfx);
+    } else {
+        writeRegSz(hFx, kPropEfx, klara_apo::kClsidStr);
+    }
+
+    // Declare EFX supports AUDIO_SIGNALPROCESSINGMODE_DEFAULT
+    auto efxModes = readRegMultiSz(hFx, kPropEfxModes);
+    bool hasDefaultMode = false;
+    for (const auto& m : efxModes) {
+        if (iequalsW(m, klara_apo::kModeDefaultGuid)) hasDefaultMode = true;
+    }
+    if (!hasDefaultMode) {
+        efxModes.push_back(klara_apo::kModeDefaultGuid);
+        writeRegMultiSz(hFx, kPropEfxModes, efxModes);
+    }
+
+    // Ensure Windows Audio Enhancements are NOT disabled on this endpoint
+    DWORD disableSysFx = 0;
+    RegSetValueExW(hFx, kPropDisableSysFx, 0, REG_DWORD,
+                   reinterpret_cast<const BYTE*>(&disableSysFx), sizeof(DWORD));
+
+    RegCloseKey(hFx);
+
+    // Clear stale status file so audiodg writes a fresh heartbeat
+    fs::remove(klara_apo::kStatusPath, ec);
+
+    log << L"Starting Audiosrv...\n";
+    bool started = startAudioService();
+    log << L"Install complete for " << endpointGuid << L" (Audiosrv running=" << (started ? 1 : 0) << L")\n";
+    saveLog();
+    return started;
+}
+
+bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog) {
+    std::wostringstream log;
+    auto saveLog = [&]() {
+        outLog = log.str();
+        std::ofstream lf(std::wstring(klara_apo::kProgramDataDir) + L"\\install.log", std::ios::binary | std::ios::trunc);
+        if (lf.is_open()) lf << ConfigStore::wideToUtf8(outLog);
+    };
+
+    std::error_code ec;
+    // Collect installed endpoints BEFORE stopping Audiosrv (MMDeviceEnumerator needs Audiosrv)
+    std::vector<std::wstring> targetGuids;
+    if (iequalsW(endpointGuidOrAll, L"all")) {
+        for (const auto& ep : enumerateRenderEndpoints()) {
+            if (ep.apoState == EndpointApoState::KlaraInstalled) {
+                targetGuids.push_back(ep.guid);
+            }
+        }
+        if (fs::is_directory(klara_apo::kBackupDir, ec)) {
+            for (const auto& entry : fs::directory_iterator(klara_apo::kBackupDir, ec)) {
+                if (entry.path().extension() == L".fxbin") {
+                    std::wstring g = entry.path().stem().wstring();
+                    if (std::find(targetGuids.begin(), targetGuids.end(), g) == targetGuids.end()) {
+                        targetGuids.push_back(g);
+                    }
+                }
+            }
+        }
+    } else if (!endpointGuidOrAll.empty()) {
+        targetGuids.push_back(endpointGuidOrAll);
+    }
+
+    log << L"Stopping Audiosrv...\n";
+    stopAudioService();
+
+    auto uninstallOne = [&](const std::wstring& guid) {
+        std::wstring fxKeyPath = std::wstring(kRenderRegBase) + guid + L"\\FxProperties";
+        takeRegistryKeyOwnership(HKEY_LOCAL_MACHINE, fxKeyPath);
+        HKEY hFx = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, fxKeyPath.c_str(), 0, KEY_ALL_ACCESS, &hFx) != ERROR_SUCCESS) {
+            log << L"WARN: Could not open FxProperties for " << guid << L"\n";
+            return;
+        }
+
+        std::wstring bakPath = std::wstring(klara_apo::kBackupDir) + L"\\" + guid + L".fxbin";
+        if (fs::exists(bakPath, ec) && restoreFxProperties(hFx, bakPath)) {
+            fs::remove(bakPath, ec);
+            log << L"Restored original FxProperties from backup for " << guid << L"\n";
+        } else {
+            auto comp = readRegMultiSz(hFx, kPropCompositeEfx);
+            if (!comp.empty()) {
+                comp.erase(std::remove_if(comp.begin(), comp.end(), [](const std::wstring& s) {
+                    return iequalsW(s, klara_apo::kClsidStr);
+                }), comp.end());
+                if (comp.empty()) RegDeleteValueW(hFx, kPropCompositeEfx);
+                else writeRegMultiSz(hFx, kPropCompositeEfx, comp);
+            }
+            auto single = readRegMultiSz(hFx, kPropEfx);
+            if (!single.empty() && iequalsW(single[0], klara_apo::kClsidStr)) {
+                RegDeleteValueW(hFx, kPropEfx);
+            }
+            log << L"Removed KlaraAPO entries from " << guid << L"\n";
+        }
+        RegCloseKey(hFx);
+    };
+
+    for (const auto& g : targetGuids) {
+        uninstallOne(g);
+    }
+
+    // Check registry directly (works while Audiosrv is stopped) to see if any render endpoint still references KlaraAPO
+    bool stillUsed = false;
+    HKEY hRenderRoot = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE,
+                      L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\MMDevices\\Audio\\Render",
+                      0, KEY_READ, &hRenderRoot) == ERROR_SUCCESS) {
+        wchar_t subName[128];
+        for (DWORD idx = 0; ; ++idx) {
+            DWORD len = 128;
+            if (RegEnumKeyExW(hRenderRoot, idx, subName, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            if (detectEndpointState(subName) == EndpointApoState::KlaraInstalled) {
+                stillUsed = true;
+                break;
+            }
+        }
+        RegCloseKey(hRenderRoot);
+    }
+    if (!stillUsed) {
+        unregisterKlaraApoComAndAudioEngine();
+        fs::remove(klara_apo::kInstalledDllPath, ec);
+        fs::remove(klara_apo::kStatusPath, ec);
+        log << L"Unregistered KlaraAPO COM & removed DLL.\n";
+    }
+
+    log << L"Starting Audiosrv...\n";
+    bool started = startAudioService();
+    saveLog();
+    return started;
+}
+
+} // namespace audiohub

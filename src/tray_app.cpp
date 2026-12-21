@@ -456,7 +456,8 @@ bool TrayApp::init(bool startMinimized) {
         builder.AddText("●·。「」（），！—、：±↔→←↑↓…～“”‘’【】"
                         "清风徐来水波不兴举酒属客诵明月之诗歌窈窕之章"
                         "啪塔齿音磁性暖声混响环绕门控滞回推子滤衰减增益"
-                        "花栗鼠赛博恶魔战术对讲扩音喇叭浅色暗色托盘校准");
+                        "花栗鼠赛博恶魔战术对讲扩音喇叭浅色暗色托盘校准"
+                        "擎噪辑拟屏晰聊独脱卸备载管线重启验证原卡态棚报陪");
         builder.BuildRanges(&compactRanges);
     }
 
@@ -485,6 +486,7 @@ bool TrayApp::init(bool startMinimized) {
     imguiReady_ = true;
 
     pushDspParams();
+    refreshApoStatus();
     addOrUpdateTrayIcon();
     evaluateEqState(true);
 
@@ -559,6 +561,10 @@ int TrayApp::runMessageLoop() {
 }
 
 void TrayApp::renderFrame() {
+    if (themeDirty_) {
+        applyImGuiTheme();
+        themeDirty_ = false;
+    }
     ThemePalette th = getTheme(config_.darkTheme);
 
     ImGui_ImplDX11_NewFrame();
@@ -592,6 +598,7 @@ void TrayApp::renderFrame() {
     drawCalibWizardModal();
     drawWindowPickerModal();
     drawSaveAsEqModal();
+    drawApoEngineModal();
 
     if (openNoticeModal_) {
         ImGui::OpenPopup("##NoticePopup");
@@ -640,7 +647,30 @@ void TrayApp::drawTopHeader() {
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
     ImGui::TextColored(th.textPrimary, "Klara");
     ImGui::SameLine();
-    ImGui::TextColored(th.textSecondary, "v1.1.9");
+    ImGui::TextColored(th.textSecondary, "v1.1.10");
+
+    // Standalone KlaraAPO Engine Status & Manager Button
+    ImGui::SameLine(0.0f, 10.0f);
+    {
+        bool klaraOn = apoStatus_.anyEndpointInstalled;
+        ImVec4 btnBg = klaraOn
+            ? (apoStatus_.engineActiveInAudiodg ? th.accentGreen : th.accent)
+            : th.accentGame;
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(btnBg.x, btnBg.y, btnBg.z, 0.22f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(btnBg.x, btnBg.y, btnBg.z, 0.36f));
+        ImGui::PushStyleColor(ImGuiCol_Text, btnBg);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 3.0f);
+        const char* apoBtnTxt = klaraOn
+            ? (apoStatus_.engineActiveInAudiodg ? L("● KlaraAPO 独立运行", "● KlaraAPO Active")
+                                                : L("● KlaraAPO 已就绪", "● KlaraAPO Ready"))
+            : L("安装独立 KlaraAPO", "Install KlaraAPO");
+        if (ImGui::Button(apoBtnTxt, ImVec2(0, 26.0f))) {
+            refreshApoStatus();
+            openApoModal_ = true;
+        }
+        ImGui::PopStyleColor(3);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
+    }
 
     // Live EQ + Game Status Pill
     ImGui::SameLine(0.0f, 16.0f);
@@ -678,7 +708,7 @@ void TrayApp::drawTopHeader() {
 
         if (ImGui::Button(config_.darkTheme ? L("浅色主题", "Light") : L("暗色主题", "Dark"), ImVec2(btnW1, 26.0f))) {
             config_.darkTheme = !config_.darkTheme;
-            applyImGuiTheme();
+            themeDirty_ = true;
             saveConfig();
         }
         ImGui::SameLine(0.0f, 6.0f);
@@ -1782,6 +1812,150 @@ void TrayApp::drawSaveAsEqModal() {
     }
 }
 
+void TrayApp::refreshApoStatus() {
+    apoEndpoints_ = KlaraApoInstaller::enumerateRenderEndpoints();
+    apoStatus_ = KlaraApoInstaller::queryStatus();
+}
+
+void TrayApp::drawApoEngineModal() {
+    const bool en = (config_.language == AppLang::EnUS);
+    ThemePalette th = getTheme(config_.darkTheme);
+    auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
+
+    if (openApoModal_) {
+        ImGui::OpenPopup("##KlaraApoModal");
+        openApoModal_ = false;
+    }
+
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(600.0f, 410.0f), ImGuiCond_Appearing);
+
+    if (ImGui::BeginPopupModal("##KlaraApoModal", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
+        ImGui::TextColored(th.textPrimary, "%s", L("KlaraAPO 独立音频引擎管理（完全脱离 Equalizer APO）",
+                                                   "KlaraAPO Standalone Engine Manager (No Equalizer APO Required)"));
+        ImGui::Separator();
+        ImGui::Spacing();
+
+        // Live Engine Status Summary Box
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
+        ImGui::BeginChild("##ApoStatusCard", ImVec2(0, 62.0f), ImGuiChildFlags_Border);
+        if (apoStatus_.engineActiveInAudiodg) {
+            char buf[256];
+            if (en) {
+                std::snprintf(buf, sizeof(buf),
+                    "● Verified Active in Windows Audio Engine (audiodg.exe)\n"
+                    "   Format: %d Hz · %d ch  |  Filters: %d  |  Preamp: %+.1f dB%s",
+                    apoStatus_.sampleRate, apoStatus_.channels, apoStatus_.filterCount,
+                    apoStatus_.preampDb, apoStatus_.bypassed ? "  [Bypass]" : "");
+            } else {
+                std::snprintf(buf, sizeof(buf),
+                    "● KlaraAPO 独立引擎已在 Windows 音频管线 (audiodg.exe) 中实时运行！\n"
+                    "   当前采样率: %d Hz · %d 声道  |  生效频段: %d 段  |  Preamp: %+.1f dB%s",
+                    apoStatus_.sampleRate, apoStatus_.channels, apoStatus_.filterCount,
+                    apoStatus_.preampDb, apoStatus_.bypassed ? "  [原声直通]" : "");
+            }
+            ImGui::TextColored(th.accentGreen, "%s", buf);
+        } else if (apoStatus_.anyEndpointInstalled) {
+            ImGui::TextColored(th.accent, "%s",
+                L("● KlaraAPO 已安装到播放设备！播放任意音乐/视频后将自动接管并显示采样率。\n"
+                  "   已完全脱离 Equalizer APO，日常切 EQ 与实时调音无需管理员权限。",
+                  "● KlaraAPO is installed! Play any audio to verify live audiodg.exe attachment.\n"
+                  "   Zero Equalizer APO dependency; everyday EQ switching needs no Admin."));
+        } else if (eapo_.isEapoAvailable()) {
+            ImGui::TextColored(th.accentGame, "%s",
+                L("● 当前正使用 Equalizer APO 兼容模式。\n"
+                  "   在下方为你的耳机点击「安装 KlaraAPO」，即可彻底独立运行（可随时无损还原）。",
+                  "● Currently using Equalizer APO compatibility mode.\n"
+                  "   Click 'Install KlaraAPO' on your headphones below to run 100% standalone."));
+        } else {
+            ImGui::TextColored(th.accentDanger, "%s",
+                L("● 尚未安装独立 KlaraAPO 引擎。\n"
+                  "   请在下方选择你的耳机或音箱，点击「安装 KlaraAPO」即可生效（仅安装时需一次 UAC 授权）。",
+                  "● KlaraAPO is not installed yet.\n"
+                  "   Click 'Install KlaraAPO' on your playback device below (one-time UAC)."));
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleColor();
+
+        ImGui::Spacing();
+        ImGui::TextColored(th.textSecondary, "%s",
+            L("选择要接管的播放设备（安装前自动二进制备份原始 FxProperties，卸载可 100% 还原）：",
+              "Playback endpoints (original FxProperties are backed up losslessly before install):"));
+
+        ImGui::BeginChild("##ApoEndpointList", ImVec2(0, 220.0f), ImGuiChildFlags_Border);
+        for (size_t i = 0; i < apoEndpoints_.size(); ++i) {
+            const auto& ep = apoEndpoints_[i];
+            ImGui::PushID(static_cast<int>(i));
+
+            std::string nameUtf8 = ConfigStore::wideToUtf8(ep.friendlyName);
+            if (ep.isDefault) nameUtf8 += en ? "  [Default]" : "  [默认设备]";
+
+            const char* stateTxt = L("系统默认/OEM", "System / OEM");
+            ImVec4 stateCol = th.textSecondary;
+            if (ep.apoState == EndpointApoState::KlaraInstalled) {
+                stateTxt = L("KlaraAPO 已接管", "KlaraAPO Active");
+                stateCol = th.accentGreen;
+            } else if (ep.apoState == EndpointApoState::EqualizerApoInstalled) {
+                stateTxt = L("Equalizer APO", "Equalizer APO");
+                stateCol = th.accentGame;
+            }
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(th.textPrimary, "%s", nameUtf8.c_str());
+            ImGui::TextColored(stateCol, "  [%s]", stateTxt);
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - 135.0f);
+
+            if (ep.apoState == EndpointApoState::KlaraInstalled) {
+                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z, 0.22f));
+                if (ImGui::Button(L("卸载并还原", "Uninstall"), ImVec2(130.0f, 26.0f))) {
+                    bool micWasRunning = router_.isRunning();
+                    if (micWasRunning) router_.stop();
+                    std::wstring msg;
+                    KlaraApoInstaller::runElevatedUninstall(ep.guid, en, msg);
+                    eapo_.clearCache();
+                    refreshApoStatus();
+                    evaluateEqState(true);
+                    if (micWasRunning) toggleMicEngine(true);
+                    noticePopupText_ = ConfigStore::wideToUtf8(msg);
+                    openNoticeModal_ = true;
+                }
+                ImGui::PopStyleColor();
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, th.accent);
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+                if (ImGui::Button(L("安装 KlaraAPO", "Install KlaraAPO"), ImVec2(130.0f, 26.0f))) {
+                    bool micWasRunning = router_.isRunning();
+                    if (micWasRunning) router_.stop();
+                    std::wstring msg;
+                    KlaraApoInstaller::runElevatedInstall(ep.guid, en, msg);
+                    eapo_.clearCache();
+                    refreshApoStatus();
+                    evaluateEqState(true);
+                    if (micWasRunning) toggleMicEngine(true);
+                    noticePopupText_ = ConfigStore::wideToUtf8(msg);
+                    openNoticeModal_ = true;
+                }
+                ImGui::PopStyleColor(2);
+            }
+
+            if (i + 1 < apoEndpoints_.size()) ImGui::Separator();
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+        if (ImGui::Button(L("刷新状态", "Refresh"), ImVec2(100.0f, 28.0f))) {
+            refreshApoStatus();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(L("关闭", "Close"), ImVec2(100.0f, 28.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+}
+
 void TrayApp::loadProfileIntoEditor(const std::wstring& fileName) {
     namespace fs = std::filesystem;
     fs::path full = fs::path(eapo_.localProfilesDir()) / fileName;
@@ -2256,7 +2430,12 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
 
         case WM_TIMER:
-            if (wParam == TIMER_GAME_POLL) evaluateEqState(false);
+            if (wParam == TIMER_GAME_POLL) {
+                evaluateEqState(false);
+                if (IsWindowVisible(hwnd_)) {
+                    apoStatus_ = KlaraApoInstaller::queryStatus();
+                }
+            }
             return 0;
 
         case WM_COMMAND: {
@@ -2289,7 +2468,7 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     break;
                 case IDM_TOGGLE_THEME:
                     config_.darkTheme = !config_.darkTheme;
-                    applyImGuiTheme(); saveConfig();
+                    themeDirty_ = true; saveConfig();
                     break;
                 case IDM_SWITCH_LANG:
                     config_.language = (config_.language == AppLang::ZhCN) ? AppLang::EnUS : AppLang::ZhCN;

@@ -3,6 +3,7 @@
 #include "app_config.h"
 #include "eapo_manager.h"
 #include "eq_profile.h"
+#include "klara_apo_installer.h"
 #include "process_monitor.h"
 #include "wasapi_router.h"
 
@@ -49,8 +50,10 @@ private:
     void drawCalibWizardModal();
     void drawWindowPickerModal();
     void drawSaveAsEqModal();
+    void drawApoEngineModal();
 
     // EQ editor helpers
+    void refreshApoStatus();
     void loadProfileIntoEditor(const std::wstring& fileName);
     void livePreviewEditorEq();
     void saveEditorEq(const std::wstring& targetName);
@@ -137,6 +140,11 @@ private:
 
     std::string noticePopupText_;
     bool openNoticeModal_ = false;
+
+    bool openApoModal_ = false;
+    KlaraApoLiveStatus apoStatus_{};
+    std::vector<RenderEndpointInfo> apoEndpoints_;
+    bool themeDirty_ = false;
 
     bool autoRunEnabled_ = false;
 };

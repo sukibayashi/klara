@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Klara VERSION 1.1.9 LANGUAGES C CXX)
+project(Klara VERSION 1.1.10 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,11 +34,36 @@ if (MSVC)
     target_compile_options(imgui PRIVATE /O2 /W0)
 endif()
 
+# Standalone KlaraAPO.dll (Windows Audio Processing Object, zero Equalizer APO dependency, static CRT)
+add_library(KlaraAPO SHARED
+    apo/klara_apo.cpp
+    apo/klara_apo_dsp.cpp
+    apo/klara_apo.def
+)
+target_include_directories(KlaraAPO PRIVATE apo)
+target_compile_definitions(KlaraAPO PRIVATE
+    UNICODE
+    _UNICODE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    _WIN32_WINNT=0x0A00
+)
+if (MSVC)
+    target_compile_options(KlaraAPO PRIVATE /utf-8 /W3 /O2 /EHsc /MT)
+endif()
+target_link_libraries(KlaraAPO PRIVATE
+    audiomediatypecrt
+    ole32
+    advapi32
+    uuid
+)
+
 add_executable(Klara WIN32
     src/main.cpp
     src/app_config.cpp
     src/eq_profile.cpp
     src/eapo_manager.cpp
+    src/klara_apo_installer.cpp
     src/process_monitor.cpp
     src/dsp_engine.cpp
     src/deepfilter_loader.cpp
