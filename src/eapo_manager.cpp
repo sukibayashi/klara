@@ -94,13 +94,13 @@ bool EapoManager::applyBypass(bool isEnglish, std::wstring& outError) {
     return true;
 }
 
-bool EapoManager::applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError) {
+bool EapoManager::applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError, bool forceWrite) {
     if (localFileName.empty()) {
         outError = isEnglish ? L"No EQ profile selected." : L"尚未选择 EQ 配置文件。";
         return false;
     }
 
-    if (ConfigStore::toLower(localFileName) == ConfigStore::toLower(lastApplied_)) {
+    if (!forceWrite && ConfigStore::toLower(localFileName) == ConfigStore::toLower(lastApplied_)) {
         return true;
     }
 
@@ -149,6 +149,41 @@ bool EapoManager::applyLocalProfile(const std::wstring& localFileName, bool isEn
     }
 
     lastApplied_ = localFileName;
+    return true;
+}
+
+bool EapoManager::applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError) {
+    if (!isEapoAvailable()) {
+        outError = isEnglish
+            ? (L"Equalizer APO folder not found: " + eapoConfigDir_)
+            : (L"找不到 Equalizer APO 配置目录: " + eapoConfigDir_);
+        return false;
+    }
+
+    ensureBackupOnce();
+
+    fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
+    std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) {
+        outError = isEnglish
+            ? L"Failed to write Equalizer APO config.txt."
+            : L"无法写入 Equalizer APO config.txt。";
+        return false;
+    }
+
+    out << "# Managed by Klara (Live Preview: " << ConfigStore::wideToUtf8(labelName) << ")\r\n";
+    out << contentUtf8;
+    if (!contentUtf8.empty() && contentUtf8.back() != '\n') {
+        out << "\r\n";
+    }
+    out.flush();
+
+    if (!out.good()) {
+        outError = isEnglish ? L"Write error on Equalizer APO config.txt." : L"写入 Equalizer APO 失败。";
+        return false;
+    }
+
+    lastApplied_ = L"__LIVE__";
     return true;
 }
 

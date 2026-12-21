@@ -881,6 +881,18 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     telemetry_.inputPeak.store(std::max(blockInPeak, prevIn * 0.85f), std::memory_order_relaxed);
     telemetry_.outputPeak.store(std::max(blockOutPeak, prevOut * 0.85f), std::memory_order_relaxed);
     telemetry_.gateOpen.store(gateGain_ > 0.35f, std::memory_order_relaxed);
+
+    // Push signed peak sample into 64-point real-time UI waveform scope
+    if (numSamples > 0) {
+        float signedPeak = 0.0f;
+        for (int i = 0; i < numSamples; i += 8) {
+            float v = outStereo[i * 2];
+            if (std::fabs(v) > std::fabs(signedPeak)) signedPeak = v;
+        }
+        int sIdx = telemetry_.scopeWriteIdx.load(std::memory_order_relaxed);
+        telemetry_.scopeSamples[sIdx].store(signedPeak, std::memory_order_relaxed);
+        telemetry_.scopeWriteIdx.store((sIdx + 1) % DspTelemetry::kScopeSize, std::memory_order_relaxed);
+    }
 }
 
 } // namespace audiohub

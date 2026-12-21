@@ -22,6 +22,7 @@ enum class EqSwitchMode : int {
 
 struct AppConfig {
     AppLang language = AppLang::ZhCN;
+    bool darkTheme = true;
 
     // Equalizer APO target config.txt path
     std::wstring eapoConfigDir = L"C:\\Program Files\\EqualizerAPO\\config";

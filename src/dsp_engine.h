@@ -69,6 +69,11 @@ struct DspTelemetry {
     std::atomic<bool>  gateOpen{false};
     std::atomic<bool>  deepFilterActive{false};
 
+    // Compact 64-point real-time waveform scope for UI visualization
+    static constexpr int kScopeSize = 64;
+    std::array<std::atomic<float>, kScopeSize> scopeSamples{};
+    std::atomic<int> scopeWriteIdx{0};
+
     // 2-Step Calibration live telemetry (RAM-only, zero audio files saved)
     std::atomic<int>   calibPhase{static_cast<int>(CalibPhase::Idle)};
     std::atomic<int>   calibKeyFramesLeft{0};

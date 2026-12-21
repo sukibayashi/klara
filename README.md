@@ -1,16 +1,17 @@
 # Klara
 
-> 极简、轻巧、反作弊安全的 Windows 桌面音频与麦克风处理工具（C++20 / 原生 Win32 / WASAPI）
+> 极简、轻巧、反作弊安全的 Windows 桌面音频与麦克风处理工具（C++20 / Dear ImGui + DX11 / WASAPI）
 
-![Version](https://img.shields.io/badge/version-v1.1.8-0ea5e9)
+![Version](https://img.shields.io/badge/version-v1.1.9-0ea5e9)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
 ## 核心特性
 
-### 1. 耳机 EQ 自动切换（模式 A · 反作弊安全）
+### 1. 耳机参数均衡器（EQ Studio）与自动切换（模式 A · 反作弊安全）
+- **图形化参数 EQ 调音台**：融合 **SteelSeries GG** 对数频率响应曲线（可拖拽彩色频段节点、滚轮调 Q 值）与 **Realtek Audio Console** 竖向发光推子（悬停/拖动气泡实时显示 dB），并支持自定义 `Preamp`、滤波类型（`PK / LS / HS / LP / HP`）、频率 `Hz`、增益 `dB` 与 `Q` 值。
+- **独立创建与实时试听 `.txt`**：支持新建、实时试听、保存、另存为与删除本地 `eq_profiles\` 文件夹内的 Equalizer APO 标准 `.txt` 预设。
 - **4 种模式一键切换**：`关闭 EQ (耳机原声)` / `自动检测游戏` / `强制一般 EQ` / `强制游戏 EQ`。
-- **本地独立配置**：EQ 预设文件存放在 `eq_profiles\` 文件夹（兼容 Equalizer APO 标准 `.txt` 语法）。
 - **从运行中窗口一键添加游戏**：自动抓取真实游戏 `.exe`，全程仅使用 `CreateToolhelp32Snapshot` 枚举进程名，绝不 `OpenProcess`、不读内存、不注入 DLL，兼容大陆游戏反作弊（ACE 等）。
 
 ### 2. 麦克风实时 AI 降噪、房间去回声与专业人声美化
@@ -23,7 +24,7 @@
   - 第 2 步（不限时）：按自然语速朗读诗句并按 `Enter` 确认，自动标定输入增益、AI 降噪、防啪嗒门控与去回声（纯内存分析，零录音文件落地）。
 - **专业人声美化**：2D 声色环绕画板 + **磁性暖声 (Warmth)** + **齿音消除 (De-Esser)** + **人声压缩 (Comp)** + **低切立体板式混响** + 5 组一键预设。
 - **轻量趣味变声**（< 0.1 MB 内存，关闭时 0% CPU）：战术对讲机 / 低沉大叔 / 恶魔低音 / 轻量女声 / 搞怪花栗鼠 / 赛博机器人 / 扩音大喇叭。
-- **简体中文 / English** 实时切换，托盘驻留自动裁剪闲置工作集内存。
+- **暗色 / 浅色双主题 & 简体中文 / English 实时切换**：横向双栏现代工作台布局，同步 Windows DWM 标题栏颜色，收起到托盘后 0% GPU 占用并自动裁剪闲置工作集内存。
 
 ## 快速编译
 
@@ -38,4 +39,5 @@
 ```
 
 ## 版本记录
+- **v1.1.9**：全新横向双栏现代界面（Dear ImGui + DX11，托盘驻留 0% GPU）、暗色/浅色双主题一键切换、图形化参数 EQ 编辑器（对数频响曲线 + Realtek 竖向推子 + 自定义 Hz/dB/Q + 本地 `.txt` 新建/试听/保存）、麦克风 ClearCast 实时波形与视觉统一的 2D 声色画板。
 - **v1.1.8**：首个 GitHub 完整稳定基线版（双引擎 AI 降噪、房间去回声、两步自由朗读校准、专业人声美化、7 种轻量趣味变声、游戏自动 EQ 切换）。

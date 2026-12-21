@@ -20,7 +20,10 @@ public:
     std::vector<std::wstring> listLocalProfileFiles() const;
 
     // Writes the selected local EQ file contents into Equalizer APO's config.txt
-    bool applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError);
+    bool applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError, bool forceWrite = false);
+
+    // Live-applies unsaved EQ text content directly to Equalizer APO for real-time auditioning
+    bool applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError);
 
     // Clears Equalizer APO's config.txt to pure comment -> 100% raw headphone sound (Bypass)
     bool applyBypass(bool isEnglish, std::wstring& outError);

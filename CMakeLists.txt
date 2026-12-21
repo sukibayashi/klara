@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Klara VERSION 1.1.8 LANGUAGES C CXX)
+project(Klara VERSION 1.1.9 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -19,9 +19,25 @@ if (MSVC)
     target_compile_options(rnnoise PRIVATE /O2 /W0)
 endif()
 
+# Lightweight Dear ImGui + Win32/DX11 backend
+add_library(imgui STATIC
+    third_party/imgui/imgui.cpp
+    third_party/imgui/imgui_draw.cpp
+    third_party/imgui/imgui_tables.cpp
+    third_party/imgui/imgui_widgets.cpp
+    third_party/imgui/imgui_impl_win32.cpp
+    third_party/imgui/imgui_impl_dx11.cpp
+)
+target_include_directories(imgui PUBLIC third_party/imgui)
+target_compile_definitions(imgui PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+if (MSVC)
+    target_compile_options(imgui PRIVATE /O2 /W0)
+endif()
+
 add_executable(Klara WIN32
     src/main.cpp
     src/app_config.cpp
+    src/eq_profile.cpp
     src/eapo_manager.cpp
     src/process_monitor.cpp
     src/dsp_engine.cpp
@@ -52,6 +68,9 @@ endif()
 
 target_link_libraries(Klara PRIVATE
     rnnoise
+    imgui
+    d3d11
+    dxgi
     user32
     gdi32
     shell32

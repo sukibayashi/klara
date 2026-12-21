@@ -98,6 +98,7 @@ bool ConfigStore::load(AppConfig& cfg) {
 
         try {
             if (key == "language") cfg.language = (val == "en-US" || val == "1") ? AppLang::EnUS : AppLang::ZhCN;
+            else if (key == "dark_theme") cfg.darkTheme = (val != "0");
             else if (key == "eapo_dir") cfg.eapoConfigDir = utf8ToWide(val);
             else if (key == "normal_eq") cfg.normalEqFile = utf8ToWide(val);
             else if (key == "game_eq") cfg.gameEqFile = utf8ToWide(val);
@@ -142,6 +143,7 @@ bool ConfigStore::save(const AppConfig& cfg) {
 
     out << "# Klara Configuration v1.5 (UTF-8)\n";
     out << "language=" << (cfg.language == AppLang::EnUS ? "en-US" : "zh-CN") << "\n";
+    out << "dark_theme=" << (cfg.darkTheme ? "1" : "0") << "\n";
     out << "eapo_dir=" << wideToUtf8(cfg.eapoConfigDir) << "\n";
     out << "normal_eq=" << wideToUtf8(cfg.normalEqFile) << "\n";
     out << "game_eq=" << wideToUtf8(cfg.gameEqFile) << "\n";
