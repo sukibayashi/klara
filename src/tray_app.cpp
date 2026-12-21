@@ -1,4 +1,5 @@
 #include "tray_app.h"
+#include "ui_glyphs.h"
 
 #include "imgui.h"
 #include "imgui_impl_win32.h"
@@ -43,194 +44,305 @@ enum TrayMenuId : int {
 
 struct ThemePalette {
     ImVec4 winBg;
-    ImVec4 headerBg;
+    ImVec4 sidebarBg;
     ImVec4 cardBg;
+    ImVec4 cardSubBg;
     ImVec4 cardBorder;
     ImVec4 inputBg;
     ImVec4 inputHover;
     ImVec4 textPrimary;
     ImVec4 textSecondary;
-    ImVec4 accent;       // Primary Cyan/Sky Blue
-    ImVec4 accentGame;   // Vibrant Orange (Game / Realtek Faders)
-    ImVec4 accentGreen;  // Success / NVIDIA Toggle / Active Game Badge
+
+    // High-contrast, high-saturation interactive accent colors
+    ImVec4 accent;
+    ImVec4 accentHover;
+    ImVec4 accentActive;
+
+    ImVec4 accentOrange;
+    ImVec4 accentOrangeHover;
+    ImVec4 accentOrangeActive;
+
+    ImVec4 accentGreen;
+    ImVec4 accentGreenHover;
+    ImVec4 accentGreenActive;
+
     ImVec4 accentDanger;
+    ImVec4 accentDangerHover;
+    ImVec4 accentDangerActive;
+
     ImVec4 graphBg;
     ImVec4 graphGrid;
     ImVec4 graphZero;
+    ImVec4 scrollBg;
+    ImVec4 scrollGrab;
 };
 
 ThemePalette getTheme(bool dark) {
     if (dark) {
         return {
-            ImVec4(0.071f, 0.086f, 0.122f, 1.0f), // #12161F winBg
-            ImVec4(0.094f, 0.114f, 0.157f, 1.0f), // #181D28 headerBg
-            ImVec4(0.114f, 0.133f, 0.180f, 1.0f), // #1D222E cardBg
-            ImVec4(0.180f, 0.212f, 0.282f, 1.0f), // #2E3648 cardBorder
-            ImVec4(0.145f, 0.173f, 0.235f, 1.0f), // #252C3C inputBg
-            ImVec4(0.195f, 0.231f, 0.314f, 1.0f), // #323B50 inputHover
-            ImVec4(0.945f, 0.961f, 0.980f, 1.0f), // #F1F5F9 textPrimary
-            ImVec4(0.580f, 0.639f, 0.722f, 1.0f), // #94A3B8 textSecondary
-            ImVec4(0.133f, 0.827f, 0.933f, 1.0f), // #22D3EE accent cyan
-            ImVec4(0.976f, 0.451f, 0.086f, 1.0f), // #F97316 accentGame orange
-            ImVec4(0.133f, 0.773f, 0.369f, 1.0f), // #22C55E accentGreen
-            ImVec4(0.937f, 0.267f, 0.267f, 1.0f), // #EF4444 accentDanger
-            ImVec4(0.055f, 0.075f, 0.106f, 1.0f), // #0E131B graphBg
-            ImVec4(0.140f, 0.180f, 0.240f, 1.0f), // graphGrid
-            ImVec4(0.280f, 0.340f, 0.430f, 1.0f), // graphZero
+            ImVec4(0.067f, 0.082f, 0.114f, 1.0f), // #11151D winBg
+            ImVec4(0.086f, 0.106f, 0.145f, 1.0f), // #161B25 sidebarBg
+            ImVec4(0.110f, 0.133f, 0.180f, 1.0f), // #1C222E cardBg
+            ImVec4(0.082f, 0.102f, 0.141f, 1.0f), // #151A24 cardSubBg
+            ImVec4(0.196f, 0.235f, 0.310f, 1.0f), // #323C4F cardBorder
+            ImVec4(0.149f, 0.180f, 0.243f, 1.0f), // #262E3E inputBg
+            ImVec4(0.212f, 0.255f, 0.341f, 1.0f), // #364157 inputHover
+            ImVec4(0.953f, 0.969f, 0.988f, 1.0f), // #F3F7FC textPrimary
+            ImVec4(0.600f, 0.663f, 0.753f, 1.0f), // #99A9C0 textSecondary
+
+            ImVec4(0.055f, 0.647f, 0.914f, 1.0f), // #0EA5E9 vivid sky blue
+            ImVec4(0.220f, 0.741f, 0.973f, 1.0f), // #38BDF8 brighter hover!
+            ImVec4(0.008f, 0.518f, 0.780f, 1.0f), // #0284C7 punchy active
+
+            ImVec4(0.976f, 0.451f, 0.086f, 1.0f), // #F97316 vivid orange
+            ImVec4(0.984f, 0.573f, 0.235f, 1.0f), // #FB923C brighter hover!
+            ImVec4(0.918f, 0.345f, 0.047f, 1.0f), // #EA580C active
+
+            ImVec4(0.133f, 0.773f, 0.369f, 1.0f), // #22C55E vivid green
+            ImVec4(0.290f, 0.871f, 0.502f, 1.0f), // #4ADE80 brighter hover!
+            ImVec4(0.086f, 0.639f, 0.290f, 1.0f), // #16A34A active
+
+            ImVec4(0.937f, 0.267f, 0.267f, 1.0f), // #EF4444 vivid red
+            ImVec4(0.973f, 0.443f, 0.443f, 1.0f), // #F87171 brighter hover!
+            ImVec4(0.863f, 0.149f, 0.149f, 1.0f), // #DC2626 active
+
+            ImVec4(0.055f, 0.071f, 0.102f, 1.0f), // #0E121A graphBg
+            ImVec4(0.145f, 0.184f, 0.251f, 1.0f), // graphGrid
+            ImVec4(0.300f, 0.365f, 0.460f, 1.0f), // graphZero
+            ImVec4(0.086f, 0.106f, 0.145f, 0.0f), // transparent scrollBg
+            ImVec4(0.270f, 0.320f, 0.410f, 0.85f) // soft slate scrollGrab
         };
     }
     return {
-        ImVec4(0.933f, 0.949f, 0.969f, 1.0f), // #EEF2F7 winBg
-        ImVec4(1.000f, 1.000f, 1.000f, 1.0f), // #FFFFFF headerBg
+        ImVec4(0.949f, 0.961f, 0.976f, 1.0f), // #F2F5F9 winBg (Apple/Fluent soft canvas)
+        ImVec4(1.000f, 1.000f, 1.000f, 1.0f), // #FFFFFF sidebarBg
         ImVec4(1.000f, 1.000f, 1.000f, 1.0f), // #FFFFFF cardBg
-        ImVec4(0.835f, 0.867f, 0.910f, 1.0f), // #D5DDE8 cardBorder
+        ImVec4(0.965f, 0.976f, 0.988f, 1.0f), // #F6F9FC cardSubBg
+        ImVec4(0.855f, 0.886f, 0.925f, 1.0f), // #DAE2EC cardBorder
         ImVec4(0.945f, 0.961f, 0.980f, 1.0f), // #F1F5F9 inputBg
-        ImVec4(0.886f, 0.914f, 0.949f, 1.0f), // #E2E8F0 inputHover
-        ImVec4(0.059f, 0.090f, 0.165f, 1.0f), // #0F172A textPrimary
-        ImVec4(0.320f, 0.390f, 0.490f, 1.0f), // #52637D textSecondary
-        ImVec4(0.008f, 0.518f, 0.780f, 1.0f), // #0284C7 accent sky blue
-        ImVec4(0.918f, 0.345f, 0.047f, 1.0f), // #EA580C accentGame warm orange
-        ImVec4(0.086f, 0.639f, 0.290f, 1.0f), // #16A34A accentGreen
-        ImVec4(0.863f, 0.149f, 0.149f, 1.0f), // #DC2626 accentDanger
-        ImVec4(0.969f, 0.980f, 0.992f, 1.0f), // #F7FAFD graphBg
-        ImVec4(0.860f, 0.895f, 0.935f, 1.0f), // graphGrid
-        ImVec4(0.680f, 0.740f, 0.810f, 1.0f), // graphZero
+        ImVec4(0.875f, 0.914f, 0.965f, 1.0f), // #DFE9F6 crisp sky-tinted hover
+        ImVec4(0.071f, 0.102f, 0.165f, 1.0f), // #121A2A textPrimary
+        ImVec4(0.365f, 0.431f, 0.525f, 1.0f), // #5D6E86 textSecondary
+
+        ImVec4(0.008f, 0.518f, 0.855f, 1.0f), // #0284DA rich vivid blue
+        ImVec4(0.078f, 0.620f, 0.980f, 1.0f), // #149EFA bright high-saturation hover!
+        ImVec4(0.008f, 0.412f, 0.690f, 1.0f), // #0269B0 deep pressed
+
+        ImVec4(0.945f, 0.380f, 0.055f, 1.0f), // #F1610E vivid orange
+        ImVec4(0.992f, 0.494f, 0.145f, 1.0f), // #FD7E25 bright high-saturation hover!
+        ImVec4(0.808f, 0.302f, 0.035f, 1.0f), // #CE4D09 pressed
+
+        ImVec4(0.086f, 0.639f, 0.290f, 1.0f), // #16A34A vivid emerald
+        ImVec4(0.133f, 0.773f, 0.369f, 1.0f), // #22C55E bright high-saturation hover!
+        ImVec4(0.063f, 0.525f, 0.235f, 1.0f), // #10863C pressed
+
+        ImVec4(0.863f, 0.149f, 0.149f, 1.0f), // #DC2626 vivid crimson
+        ImVec4(0.953f, 0.275f, 0.275f, 1.0f), // #F34646 bright high-saturation hover!
+        ImVec4(0.725f, 0.110f, 0.110f, 1.0f), // #B91C1C pressed
+
+        ImVec4(0.976f, 0.984f, 0.996f, 1.0f), // #F9FBFE graphBg
+        ImVec4(0.875f, 0.906f, 0.945f, 1.0f), // graphGrid
+        ImVec4(0.670f, 0.730f, 0.810f, 1.0f), // graphZero
+        ImVec4(0.949f, 0.961f, 0.976f, 0.0f), // transparent scrollBg
+        ImVec4(0.760f, 0.805f, 0.865f, 0.85f) // clean light silver scrollGrab
     };
 }
 
 ImU32 bandNodeColor(size_t idx) {
     static const ImU32 kCols[10] = {
-        IM_COL32(168, 85, 247, 255),  // Purple
-        IM_COL32(59, 130, 246, 255),  // Blue
-        IM_COL32(236, 72, 153, 255),  // Pink
-        IM_COL32(244, 63, 94, 255),   // Rose
-        IM_COL32(249, 115, 22, 255),  // Orange
-        IM_COL32(234, 179, 8, 255),   // Gold
-        IM_COL32(132, 204, 22, 255),  // Lime
-        IM_COL32(20, 184, 166, 255),  // Teal
-        IM_COL32(34, 211, 238, 255),  // Cyan
-        IM_COL32(56, 189, 248, 255)   // Sky
+        IM_COL32(147, 51, 234, 255),  // Vivid Purple
+        IM_COL32(37, 99, 235, 255),   // Vivid Blue
+        IM_COL32(219, 39, 119, 255),  // Vivid Pink
+        IM_COL32(225, 29, 72, 255),   // Vivid Rose
+        IM_COL32(234, 88, 12, 255),   // Vivid Orange
+        IM_COL32(202, 138, 4, 255),   // Rich Gold
+        IM_COL32(101, 163, 13, 255),  // Vivid Lime
+        IM_COL32(13, 148, 136, 255),  // Vivid Teal
+        IM_COL32(8, 145, 178, 255),   // Vivid Cyan
+        IM_COL32(2, 132, 199, 255)    // Vivid Sky
     };
     return kCols[idx % 10];
 }
 
-// NVIDIA Broadcast / SteelSeries style capsule toggle switch
-bool drawToggleSwitch(const char* strId, bool* v, const ImVec4& onCol, const ThemePalette& th) {
+// High-contrast, high-saturation primary/action button (NEVER washes out to grey on hover!)
+bool drawSolidButton(const char* label, const ImVec2& size,
+                     const ImVec4& baseCol, const ImVec4& hoverCol, const ImVec4& activeCol) {
+    ImGui::PushStyleColor(ImGuiCol_Button, baseCol);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, hoverCol);
+    ImGui::PushStyleColor(ImGuiCol_ButtonActive, activeCol);
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+    bool clicked = ImGui::Button(label, size);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(4);
+    return clicked;
+}
+
+// NVIDIA Broadcast / SteelSeries style crisp capsule toggle switch
+bool drawToggleSwitch(const char* strId, bool* v, const ImVec4& onCol, const ThemePalette& th, float scale) {
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float height = 20.0f;
-    const float width = 38.0f;
+    const float height = std::round(22.0f * scale);
+    const float width = std::round(42.0f * scale);
     const float radius = height * 0.5f;
 
     ImGui::InvisibleButton(strId, ImVec2(width, height));
     bool clicked = ImGui::IsItemClicked();
+    bool hovered = ImGui::IsItemHovered();
     if (clicked) *v = !(*v);
 
-    ImU32 bgCol = *v ? ImGui::GetColorU32(onCol) : ImGui::GetColorU32(th.cardBorder);
-    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), bgCol, radius);
+    ImVec4 bg = *v ? onCol : (hovered ? th.inputHover : th.cardBorder);
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), ImGui::GetColorU32(bg), radius);
 
     float knobX = *v ? (p.x + width - radius) : (p.x + radius);
-    dl->AddCircleFilled(ImVec2(knobX, p.y + radius), radius - 2.5f, IM_COL32(255, 255, 255, 255));
+    dl->AddCircleFilled(ImVec2(knobX, p.y + radius), radius - std::round(2.5f * scale), IM_COL32(255, 255, 255, 255), 24);
     return clicked;
 }
 
-// Realtek Audio Console style glowing vertical fader with hover value bubble
-bool drawRealtekFader(const char* id, float* val, float minV, float maxV,
-                      const char* bottomLabel, const ImVec4& glowCol,
-                      bool selected, bool enabled, const ThemePalette& th,
-                      float width = 44.0f, float height = 112.0f, bool* outClicked = nullptr) {
+// Realtek Audio Console inspired glowing vertical fader with:
+// - 100% full-width equal-column alignment
+// - Mouse wheel = exact +/-0.1 dB (Shift+Wheel = +/-0.5 dB)
+// - Shift+Drag = 5x ultra-fine 0.1 dB precision mode
+// - Double-click = instant 0.0 dB reset
+bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
+                        const char* bottomLabel, const ImVec4& glowCol,
+                        bool selected, bool enabled, const ThemePalette& th,
+                        float colWidth, float trackBoxHeight, float scale,
+                        bool* outClicked = nullptr) {
     ImGui::BeginGroup();
     ImVec2 pos = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    ImGui::InvisibleButton(id, ImVec2(width, height));
+    ImGui::InvisibleButton(id, ImVec2(colWidth, trackBoxHeight));
     bool hovered = ImGui::IsItemHovered();
     bool active = ImGui::IsItemActive();
     if (outClicked && ImGui::IsItemClicked()) *outClicked = true;
 
     bool changed = false;
-    const float padY = 8.0f;
-    const float trackTop = pos.y + padY;
-    const float trackBot = pos.y + height - padY;
-    const float trackH = trackBot - trackTop;
-    const float centerX = pos.x + width * 0.5f;
+    const float padTop = std::round(22.0f * scale);
+    const float padBot = std::round(10.0f * scale);
+    const float trackTop = pos.y + padTop;
+    const float trackBot = pos.y + trackBoxHeight - padBot;
+    const float trackH = std::max(20.0f, trackBot - trackTop);
+    const float centerX = std::floor(pos.x + colWidth * 0.5f);
 
+    const ImGuiIO& io = ImGui::GetIO();
+
+    // Drag handling (normal OR Shift ultra-fine 0.1 dB drag)
     if (active) {
-        float mouseY = ImGui::GetIO().MousePos.y;
-        float norm = 1.0f - std::clamp((mouseY - trackTop) / trackH, 0.0f, 1.0f);
-        float newVal = minV + norm * (maxV - minV);
-        // Snap cleanly to 0.1 dB increments (0.0 dB sticky snap within 0.25dB)
-        newVal = std::round(newVal * 10.0f) / 10.0f;
-        if (std::fabs(newVal) < 0.25f) newVal = 0.0f;
-        if (std::fabs(newVal - *val) > 0.01f) {
+        float newVal = *val;
+        if (io.KeyShift) {
+            // Precision relative drag: 5x slower sensitivity so 0.1 dB is effortless!
+            float deltaDb = (-io.MouseDelta.y / trackH) * (maxV - minV) * 0.20f;
+            newVal = std::clamp(*val + deltaDb, minV, maxV);
+            newVal = std::round(newVal * 10.0f) / 10.0f;
+        } else {
+            float norm = 1.0f - std::clamp((io.MousePos.y - trackTop) / trackH, 0.0f, 1.0f);
+            newVal = minV + norm * (maxV - minV);
+            newVal = std::round(newVal * 10.0f) / 10.0f;
+            if (std::fabs(newVal) < 0.2f) newVal = 0.0f;
+        }
+        if (std::fabs(newVal - *val) >= 0.05f) {
             *val = newVal;
             changed = true;
         }
     }
+
+    // Mouse wheel exact +/-0.1 dB step on hover! (Shift + wheel = +/-0.5 dB)
+    if (hovered && std::fabs(io.MouseWheel) > 0.01f) {
+        float step = io.KeyShift ? 0.5f : 0.1f;
+        float delta = (io.MouseWheel > 0.0f ? step : -step);
+        float newVal = std::clamp(std::round((*val + delta) * 10.0f) / 10.0f, minV, maxV);
+        if (std::fabs(newVal - *val) >= 0.05f) {
+            *val = newVal;
+            changed = true;
+            if (outClicked) *outClicked = true;
+        }
+    }
+
+    // Double-click -> 0.0 dB
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         *val = 0.0f;
         changed = true;
     }
 
-    // Subtle highlight card behind selected fader
+    // Subtle selection highlight card
+    const float cardMargin = std::round(3.0f * scale);
     if (selected) {
-        dl->AddRectFilled(ImVec2(pos.x + 2, pos.y), ImVec2(pos.x + width - 2, pos.y + height),
-                          ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.12f)), 6.0f);
-        dl->AddRect(ImVec2(pos.x + 2, pos.y), ImVec2(pos.x + width - 2, pos.y + height),
-                    ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.45f)), 6.0f);
+        dl->AddRectFilled(
+            ImVec2(pos.x + cardMargin, pos.y + std::round(2.0f * scale)),
+            ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
+            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.11f)),
+            std::round(8.0f * scale));
+        dl->AddRect(
+            ImVec2(pos.x + cardMargin, pos.y + std::round(2.0f * scale)),
+            ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
+            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.55f)),
+            std::round(8.0f * scale), 0, 1.2f);
+    } else if (hovered) {
+        dl->AddRectFilled(
+            ImVec2(pos.x + cardMargin, pos.y + std::round(2.0f * scale)),
+            ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
+            ImGui::GetColorU32(ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.06f)),
+            std::round(8.0f * scale));
     }
 
     // Center vertical rail
-    dl->AddRectFilled(ImVec2(centerX - 2.0f, trackTop), ImVec2(centerX + 2.0f, trackBot),
-                      ImGui::GetColorU32(th.graphGrid), 2.0f);
+    const float railHalfW = std::max(2.0f, std::round(2.2f * scale));
+    dl->AddRectFilled(ImVec2(centerX - railHalfW, trackTop), ImVec2(centerX + railHalfW, trackBot),
+                      ImGui::GetColorU32(th.graphGrid), railHalfW);
 
     float normVal = std::clamp((*val - minV) / (maxV - minV), 0.0f, 1.0f);
     float normZero = std::clamp((0.0f - minV) / (maxV - minV), 0.0f, 1.0f);
-    float thumbY = trackBot - normVal * trackH;
-    float zeroY = trackBot - normZero * trackH;
+    float thumbY = std::floor(trackBot - normVal * trackH);
+    float zeroY = std::floor(trackBot - normZero * trackH);
 
-    // 0 dB tick mark
-    dl->AddLine(ImVec2(centerX - 8.0f, zeroY), ImVec2(centerX + 8.0f, zeroY),
+    // Crisp 0 dB center notch
+    dl->AddLine(ImVec2(centerX - std::round(9.0f * scale), zeroY),
+                ImVec2(centerX + std::round(9.0f * scale), zeroY),
                 ImGui::GetColorU32(th.graphZero), 1.0f);
 
-    // Realtek-style glowing orange/cyan bar from 0 dB to thumb
+    // Glowing bar from 0 dB to thumb
     ImVec4 activeCol = enabled ? glowCol : th.textSecondary;
     float fillTop = std::min(thumbY, zeroY);
     float fillBot = std::max(thumbY, zeroY);
     if (fillBot - fillTop > 1.0f) {
-        dl->AddRectFilled(ImVec2(centerX - 2.5f, fillTop), ImVec2(centerX + 2.5f, fillBot),
-                          ImGui::GetColorU32(activeCol), 2.0f);
+        dl->AddRectFilled(ImVec2(centerX - railHalfW - 0.5f, fillTop),
+                          ImVec2(centerX + railHalfW + 0.5f, fillBot),
+                          ImGui::GetColorU32(activeCol), railHalfW);
     }
 
-    // Sleek horizontal pill thumb (Realtek Audio Console signature look!)
-    float thumbW = active ? 22.0f : 19.0f;
-    float thumbH = 7.5f;
+    // Realtek-style sleek horizontal pill thumb
+    float thumbW = std::round((active ? 26.0f : 22.0f) * scale);
+    float thumbH = std::round(8.5f * scale);
     dl->AddRectFilled(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f),
                       ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f),
-                      ImGui::GetColorU32(activeCol), 3.5f);
+                      ImGui::GetColorU32(activeCol), thumbH * 0.5f);
     dl->AddRect(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f),
                 ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f),
-                IM_COL32(255, 255, 255, 160), 3.5f);
+                IM_COL32(255, 255, 255, 190), thumbH * 0.5f);
 
-    // Floating numeric bubble on hover or drag (like Realtek's "6.4" callout!)
+    // Always-visible clean dB readout pill at top of fader column (highlighted when selected/hovered/active!)
+    char valBuf[16];
+    std::snprintf(valBuf, sizeof(valBuf), "%+.1f", *val);
+    ImVec2 txtSz = ImGui::CalcTextSize(valBuf);
+    float topLabelY = pos.y + std::round(4.0f * scale);
     if (hovered || active) {
-        char valBuf[16];
-        std::snprintf(valBuf, sizeof(valBuf), "%+.1f", *val);
-        ImVec2 txtSz = ImGui::CalcTextSize(valBuf);
-        float bx = centerX - txtSz.x * 0.5f - 4.0f;
-        float by = std::max(pos.y - 2.0f, thumbY - 26.0f);
-        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + txtSz.x + 8.0f, by + txtSz.y + 4.0f),
-                          ImGui::GetColorU32(th.cardBg), 4.0f);
-        dl->AddRect(ImVec2(bx, by), ImVec2(bx + txtSz.x + 8.0f, by + txtSz.y + 4.0f),
-                    ImGui::GetColorU32(activeCol), 4.0f);
-        dl->AddText(ImVec2(bx + 4.0f, by + 2.0f), ImGui::GetColorU32(th.textPrimary), valBuf);
+        float bx = centerX - txtSz.x * 0.5f - std::round(5.0f * scale);
+        float by = topLabelY - 1.0f;
+        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + txtSz.x + std::round(10.0f * scale), by + txtSz.y + 2.0f),
+                          ImGui::GetColorU32(activeCol), std::round(4.0f * scale));
+        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, topLabelY), IM_COL32(255, 255, 255, 255), valBuf);
+    } else {
+        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, topLabelY),
+                    ImGui::GetColorU32(selected ? activeCol : th.textSecondary), valBuf);
     }
 
-    // Bottom frequency label centered under fader
+    // Bottom frequency label neatly centered under fader
     ImVec2 lblSz = ImGui::CalcTextSize(bottomLabel);
-    dl->AddText(ImVec2(centerX - lblSz.x * 0.5f, pos.y + height + 2.0f),
+    dl->AddText(ImVec2(centerX - lblSz.x * 0.5f, pos.y + trackBoxHeight + std::round(3.0f * scale)),
                 ImGui::GetColorU32(selected ? th.textPrimary : th.textSecondary), bottomLabel);
-    ImGui::Dummy(ImVec2(width, 16.0f));
+    ImGui::Dummy(ImVec2(colWidth, std::round(20.0f * scale)));
     ImGui::EndGroup();
     return changed;
 }
@@ -279,33 +391,39 @@ TrayApp::~TrayApp() {
 }
 
 bool TrayApp::createDeviceD3D() {
-    DXGI_SWAP_CHAIN_DESC sd{};
-    sd.BufferCount = 2;
-    sd.BufferDesc.Width = 0;
-    sd.BufferDesc.Height = 0;
-    sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    sd.BufferDesc.RefreshRate.Numerator = 60;
-    sd.BufferDesc.RefreshRate.Denominator = 1;
-    sd.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
-    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    sd.OutputWindow = hwnd_;
-    sd.SampleDesc.Count = 1;
-    sd.SampleDesc.Quality = 0;
-    sd.Windowed = TRUE;
-    sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-
     D3D_FEATURE_LEVEL featureLevel{};
     const D3D_FEATURE_LEVEL levels[2] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
-    HRESULT hr = D3D11CreateDeviceAndSwapChain(
-        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2,
-        D3D11_SDK_VERSION, &sd, &swapChain_, &d3dDevice_, &featureLevel, &d3dContext_);
-    if (FAILED(hr)) {
-        // Software WARP fallback if no DX11 hardware device
-        hr = D3D11CreateDeviceAndSwapChain(
-            nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2,
+
+    // Try 4x MSAA hardware device first for razor-sharp EQ curves and UI primitives!
+    auto tryCreate = [&](D3D_DRIVER_TYPE drv, UINT msaaCount) -> bool {
+        DXGI_SWAP_CHAIN_DESC sd{};
+        sd.BufferCount = 2;
+        sd.BufferDesc.Width = 0;
+        sd.BufferDesc.Height = 0;
+        sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        sd.BufferDesc.RefreshRate.Numerator = 60;
+        sd.BufferDesc.RefreshRate.Denominator = 1;
+        sd.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        sd.OutputWindow = hwnd_;
+        sd.SampleDesc.Count = msaaCount;
+        sd.SampleDesc.Quality = 0;
+        sd.Windowed = TRUE;
+        sd.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+        HRESULT hr = D3D11CreateDeviceAndSwapChain(
+            nullptr, drv, nullptr, 0, levels, 2,
             D3D11_SDK_VERSION, &sd, &swapChain_, &d3dDevice_, &featureLevel, &d3dContext_);
+        return SUCCEEDED(hr);
+    };
+
+    if (!tryCreate(D3D_DRIVER_TYPE_HARDWARE, 4)) {
+        if (!tryCreate(D3D_DRIVER_TYPE_HARDWARE, 1)) {
+            if (!tryCreate(D3D_DRIVER_TYPE_WARP, 1)) {
+                return false;
+            }
+        }
     }
-    if (FAILED(hr)) return false;
 
     createRenderTarget();
     return true;
@@ -333,7 +451,6 @@ void TrayApp::cleanupRenderTarget() {
 void TrayApp::applyWindowTitlebarTheme() {
     if (!hwnd_) return;
     BOOL useDark = config_.darkTheme ? TRUE : FALSE;
-    // DWMWA_USE_IMMERSIVE_DARK_MODE = 20 (Win10 20H1+ & Win11)
     DwmSetWindowAttribute(hwnd_, 20, &useDark, sizeof(useDark));
 }
 
@@ -341,41 +458,49 @@ void TrayApp::applyImGuiTheme() {
     ThemePalette th = getTheme(config_.darkTheme);
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = 0.0f;
-    st.ChildRounding = 10.0f;
-    st.FrameRounding = 6.0f;
-    st.PopupRounding = 8.0f;
-    st.GrabRounding = 6.0f;
-    st.ScrollbarRounding = 6.0f;
-    st.TabRounding = 6.0f;
-    st.WindowPadding = ImVec2(14.0f, 10.0f);
-    st.FramePadding = ImVec2(9.0f, 5.0f);
-    st.ItemSpacing = ImVec2(8.0f, 7.0f);
+    st.ChildRounding = std::round(10.0f * uiScale_);
+    st.FrameRounding = std::round(7.0f * uiScale_);
+    st.PopupRounding = std::round(10.0f * uiScale_);
+    st.GrabRounding = std::round(6.0f * uiScale_);
+    st.ScrollbarRounding = std::round(6.0f * uiScale_);
+    st.ScrollbarSize = std::round(9.0f * uiScale_);
+    st.TabRounding = std::round(7.0f * uiScale_);
+    st.WindowPadding = ImVec2(std::round(14.0f * uiScale_), std::round(12.0f * uiScale_));
+    st.FramePadding = ImVec2(std::round(11.0f * uiScale_), std::round(6.0f * uiScale_));
+    st.ItemSpacing = ImVec2(std::round(8.0f * uiScale_), std::round(8.0f * uiScale_));
+    st.ButtonTextAlign = ImVec2(0.5f, 0.5f);
     st.ChildBorderSize = 1.0f;
     st.FrameBorderSize = config_.darkTheme ? 0.0f : 1.0f;
+    st.AntiAliasedLines = true;
+    st.AntiAliasedFill = true;
 
     ImVec4* c = st.Colors;
-    c[ImGuiCol_WindowBg]        = th.winBg;
-    c[ImGuiCol_ChildBg]         = th.cardBg;
-    c[ImGuiCol_PopupBg]         = th.cardBg;
-    c[ImGuiCol_Border]          = th.cardBorder;
-    c[ImGuiCol_Text]            = th.textPrimary;
-    c[ImGuiCol_TextDisabled]    = th.textSecondary;
-    c[ImGuiCol_FrameBg]         = th.inputBg;
-    c[ImGuiCol_FrameBgHovered]  = th.inputHover;
-    c[ImGuiCol_FrameBgActive]   = th.inputHover;
-    c[ImGuiCol_Button]          = th.inputBg;
-    c[ImGuiCol_ButtonHovered]   = th.inputHover;
-    c[ImGuiCol_ButtonActive]    = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.35f);
-    c[ImGuiCol_Header]          = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.22f);
-    c[ImGuiCol_HeaderHovered]   = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.34f);
-    c[ImGuiCol_HeaderActive]    = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.48f);
-    c[ImGuiCol_SliderGrab]      = th.accent;
-    c[ImGuiCol_SliderGrabActive]= th.accentGame;
-    c[ImGuiCol_CheckMark]       = th.accent;
-    c[ImGuiCol_Separator]       = th.cardBorder;
-    c[ImGuiCol_TitleBg]         = th.headerBg;
-    c[ImGuiCol_TitleBgActive]   = th.headerBg;
-    c[ImGuiCol_ModalWindowDimBg]= ImVec4(0.0f, 0.0f, 0.0f, config_.darkTheme ? 0.62f : 0.35f);
+    c[ImGuiCol_WindowBg]         = th.winBg;
+    c[ImGuiCol_ChildBg]          = th.cardBg;
+    c[ImGuiCol_PopupBg]          = th.cardBg;
+    c[ImGuiCol_Border]           = th.cardBorder;
+    c[ImGuiCol_Text]             = th.textPrimary;
+    c[ImGuiCol_TextDisabled]     = th.textSecondary;
+    c[ImGuiCol_FrameBg]          = th.inputBg;
+    c[ImGuiCol_FrameBgHovered]   = th.inputHover;
+    c[ImGuiCol_FrameBgActive]    = th.inputHover;
+    c[ImGuiCol_Button]           = th.inputBg;
+    c[ImGuiCol_ButtonHovered]    = th.inputHover;
+    c[ImGuiCol_ButtonActive]     = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.28f);
+    c[ImGuiCol_Header]           = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.16f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.26f);
+    c[ImGuiCol_HeaderActive]     = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.36f);
+    c[ImGuiCol_SliderGrab]       = th.accent;
+    c[ImGuiCol_SliderGrabActive] = th.accentHover;
+    c[ImGuiCol_CheckMark]        = th.accent;
+    c[ImGuiCol_Separator]        = th.cardBorder;
+    c[ImGuiCol_TitleBg]          = th.sidebarBg;
+    c[ImGuiCol_TitleBgActive]    = th.sidebarBg;
+    c[ImGuiCol_ScrollbarBg]      = th.scrollBg;
+    c[ImGuiCol_ScrollbarGrab]    = th.scrollGrab;
+    c[ImGuiCol_ScrollbarGrabHovered] = th.accent;
+    c[ImGuiCol_ScrollbarGrabActive]  = th.accentActive;
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, config_.darkTheme ? 0.62f : 0.32f);
 
     applyWindowTitlebarTheme();
 }
@@ -394,7 +519,6 @@ bool TrayApp::init(bool startMinimized) {
     refreshEqProfiles();
     refreshAudioDevices();
 
-    // Load initial EQ profile into graphical editor
     if (!config_.normalEqFile.empty()) {
         loadProfileIntoEditor(config_.normalEqFile);
     } else if (!eqProfiles_.empty()) {
@@ -417,10 +541,10 @@ bool TrayApp::init(bool startMinimized) {
     HDC screenDc = GetDC(nullptr);
     dpi_ = static_cast<UINT>(GetDeviceCaps(screenDc, LOGPIXELSX));
     ReleaseDC(nullptr, screenDc);
+    uiScale_ = std::clamp(static_cast<float>(dpi_) / 96.0f, 1.0f, 2.25f);
 
-    const float scale = static_cast<float>(dpi_) / 96.0f;
-    int winW = static_cast<int>(1120.0f * scale);
-    int winH = static_cast<int>(690.0f * scale);
+    int winW = static_cast<int>(std::round(1040.0f * uiScale_));
+    int winH = static_cast<int>(std::round(650.0f * uiScale_));
     int screenW = GetSystemMetrics(SM_CXSCREEN);
     int screenH = GetSystemMetrics(SM_CYSCREEN);
 
@@ -439,29 +563,26 @@ bool TrayApp::init(bool startMinimized) {
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
-    io.IniFilename = nullptr; // Don't clutter Desktop with imgui.ini!
+    io.IniFilename = nullptr;
 
-    // Load crisp native Windows Microsoft YaHei font with compact Simplified Chinese + UI symbols
-    // (Using ChineseSimplifiedCommon instead of ChineseFull cuts ~100 MB of font atlas RAM!)
+    // Crisp 2x2 oversampled Microsoft YaHei with optical vertical baseline alignment
+    // AND 100% auto-extracted UI glyphs -> ZERO '?' missing characters guaranteed!
     ImFontConfig fontCfg;
-    fontCfg.OversampleH = 1;
-    fontCfg.OversampleV = 1;
+    fontCfg.OversampleH = 2;
+    fontCfg.OversampleV = 2;
     fontCfg.PixelSnapH = true;
+    fontCfg.GlyphOffset.y = -std::round(1.5f * uiScale_);
 
-    static ImVector<ImWchar> compactRanges;
-    if (compactRanges.empty()) {
+    static ImVector<ImWchar> fullUiRanges;
+    if (fullUiRanges.empty()) {
         ImFontGlyphRangesBuilder builder;
         builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
         builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
-        builder.AddText("●·。「」（），！—、：±↔→←↑↓…～“”‘’【】"
-                        "清风徐来水波不兴举酒属客诵明月之诗歌窈窕之章"
-                        "啪塔齿音磁性暖声混响环绕门控滞回推子滤衰减增益"
-                        "花栗鼠赛博恶魔战术对讲扩音喇叭浅色暗色托盘校准"
-                        "擎噪辑拟屏晰聊独脱卸备载管线重启验证原卡态棚报陪");
-        builder.BuildRanges(&compactRanges);
+        builder.AddText(kKlaraUiExtraGlyphsUtf8);
+        builder.BuildRanges(&fullUiRanges);
     }
 
-    const float fontPx = std::round(16.5f * scale);
+    const float fontPx = std::round(15.5f * uiScale_);
     const char* fontPaths[3] = {
         "C:\\Windows\\Fonts\\msyh.ttc",
         "C:\\Windows\\Fonts\\msyh.ttf",
@@ -470,7 +591,7 @@ bool TrayApp::init(bool startMinimized) {
     bool fontLoaded = false;
     for (const char* fp : fontPaths) {
         if (std::filesystem::exists(fp)) {
-            if (io.Fonts->AddFontFromFileTTF(fp, fontPx, &fontCfg, compactRanges.Data)) {
+            if (io.Fonts->AddFontFromFileTTF(fp, fontPx, &fontCfg, fullUiRanges.Data)) {
                 fontLoaded = true;
                 break;
             }
@@ -478,7 +599,6 @@ bool TrayApp::init(bool startMinimized) {
     }
     if (!fontLoaded) io.Fonts->AddFontDefault();
 
-    ImGui::GetStyle().ScaleAllSizes(scale);
     applyImGuiTheme();
 
     ImGui_ImplWin32_Init(hwnd_);
@@ -510,7 +630,6 @@ bool TrayApp::init(bool startMinimized) {
 int TrayApp::runMessageLoop() {
     MSG msg{};
     while (!quitRequested_) {
-        // When hidden in tray or minimized: block peacefully in GetMessageW -> 0% GPU & ~0% CPU!
         if (!IsWindowVisible(hwnd_) || IsIconic(hwnd_)) {
             BOOL res = GetMessageW(&msg, nullptr, 0, 0);
             if (res <= 0) break;
@@ -524,7 +643,6 @@ int TrayApp::runMessageLoop() {
                 quitRequested_ = true;
                 break;
             }
-            // During Step 1 keyboard calibration: swallow keys so IME & Windows error beep NEVER trigger!
             if (openCalibModal_ && calibUiPhase_ == CalibPhase::KeyboardStep) {
                 if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN ||
                     msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP ||
@@ -540,7 +658,6 @@ int TrayApp::runMessageLoop() {
         }
         if (quitRequested_) break;
 
-        // Handle DX11 swapchain resize cleanly
         if (resizeWidth_ != 0 && resizeHeight_ != 0) {
             cleanupRenderTarget();
             swapChain_->ResizeBuffers(0, resizeWidth_, resizeHeight_, DXGI_FORMAT_UNKNOWN, 0);
@@ -548,8 +665,7 @@ int TrayApp::runMessageLoop() {
             createRenderTarget();
         }
 
-        // Throttled live EQ preview apply (~75ms) when user drags EQ sliders
-        if (editorPreviewPending_ && (GetTickCount64() - lastLiveApplyTick_ >= 75)) {
+        if (editorPreviewPending_ && (GetTickCount64() - lastLiveApplyTick_ >= 65)) {
             livePreviewEditorEq();
             editorPreviewPending_ = false;
             lastLiveApplyTick_ = GetTickCount64();
@@ -576,38 +692,55 @@ void TrayApp::renderFrame() {
     ImGui::SetNextWindowSize(vp->Size);
 
     ImGuiWindowFlags rootFlags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus;
+                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus |
+                                 ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f, 10.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::Begin("##KlaraRoot", nullptr, rootFlags);
     ImGui::PopStyleVar();
 
-    drawTopHeader();
-    ImGui::Spacing();
-
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float gap = 12.0f;
-    const float leftW = std::floor((avail.x - gap) * 0.545f);
-    const float rightW = avail.x - gap - leftW;
+    const float sidebarW = std::round(S(196.0f));
+    const float contentW = std::max(S(500.0f), avail.x - sidebarW);
 
-    drawLeftEqPane(leftW, avail.y);
-    ImGui::SameLine(0.0f, gap);
-    drawRightMicPane(rightW, avail.y);
+    drawSidebar(sidebarW, avail.y);
+    ImGui::SameLine(0.0f, 0.0f);
 
-    // Modals (rendered cleanly inside Klara -> main window NEVER loses foreground focus!)
+    // Main Right Content Area with generous, clean breathing padding
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.winBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(18.0f), S(14.0f)));
+    ImGui::BeginChild("##ContentHost", ImVec2(contentW, avail.y), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const ImVec2 pageAvail = ImGui::GetContentRegionAvail();
+
+    switch (activeTab_) {
+        case NavTab::EqStudio:       drawEqStudioPage(pageAvail.x, pageAvail.y); break;
+        case NavTab::MicStudio:      drawMicStudioPage(pageAvail.x, pageAvail.y); break;
+        case NavTab::GameAutoSwitch: drawGameAutoSwitchPage(pageAvail.x, pageAvail.y); break;
+        case NavTab::EngineSettings: drawEngineSettingsPage(pageAvail.x, pageAvail.y); break;
+    }
+
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+
+    // Modals (always crisp & centered inside Klara)
     drawCalibWizardModal();
     drawWindowPickerModal();
     drawSaveAsEqModal();
-    drawApoEngineModal();
 
     if (openNoticeModal_) {
         ImGui::OpenPopup("##NoticePopup");
         openNoticeModal_ = false;
     }
+    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(S(420.0f), 0.0f), ImGuiCond_Appearing);
     if (ImGui::BeginPopupModal("##NoticePopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextWrapped("%s", noticePopupText_.c_str());
-        ImGui::Spacing();
-        if (ImGui::Button(config_.language == AppLang::EnUS ? "OK" : "确定", ImVec2(100, 0))) {
+        ImGui::Dummy(ImVec2(1, S(10)));
+        if (drawSolidButton(config_.language == AppLang::EnUS ? "OK" : "确定",
+                            ImVec2(S(104), S(32)), th.accent, th.accentHover, th.accentActive)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -621,429 +754,499 @@ void TrayApp::renderFrame() {
     d3dContext_->ClearRenderTargetView(mainRtv_, clearCol);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 
-    swapChain_->Present(1, 0); // Smooth 60 FPS VSync
+    swapChain_->Present(1, 0);
 }
 
-void TrayApp::drawTopHeader() {
+void TrayApp::drawSidebar(float width, float height) {
     const bool en = (config_.language == AppLang::EnUS);
     ThemePalette th = getTheme(config_.darkTheme);
     auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
 
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.headerBg);
-    ImGui::BeginChild("##TopHeader", ImVec2(0, 44.0f), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.sidebarBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(16)));
+    ImGui::BeginChild("##Sidebar", ImVec2(width, height), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec2 sp = ImGui::GetWindowPos();
+    // Crisp 1px right divider line
+    dl->AddLine(ImVec2(sp.x + width - 1.0f, sp.y), ImVec2(sp.x + width - 1.0f, sp.y + height),
+                ImGui::GetColorU32(th.cardBorder), 1.0f);
+
+    // Brand Header (Klara Emblem + Title + Version)
     ImVec2 cur = ImGui::GetCursorScreenPos();
+    ImVec4 brandCol = isGameModeActive_ ? th.accentOrange : th.accent;
+    const float r = S(13.0f);
+    dl->AddCircleFilled(ImVec2(cur.x + r, cur.y + r), r, ImGui::GetColorU32(brandCol), 32);
+    dl->AddLine(ImVec2(cur.x + r - S(5), cur.y + r + S(3)), ImVec2(cur.x + r - S(5), cur.y + r - S(3)), IM_COL32(255, 255, 255, 235), S(2.0f));
+    dl->AddLine(ImVec2(cur.x + r,        cur.y + r + S(6)), ImVec2(cur.x + r,        cur.y + r - S(6)), IM_COL32(255, 255, 255, 255), S(2.3f));
+    dl->AddLine(ImVec2(cur.x + r + S(5), cur.y + r + S(3)), ImVec2(cur.x + r + S(5), cur.y + r - S(3)), IM_COL32(255, 255, 255, 235), S(2.0f));
 
-    // Minimalist Klara glowing emblem dot + waveform bars
-    ImU32 brandCol = ImGui::GetColorU32(isGameModeActive_ ? th.accentGame : th.accent);
-    dl->AddCircleFilled(ImVec2(cur.x + 12, cur.y + 13), 10.0f, brandCol);
-    dl->AddLine(ImVec2(cur.x + 8, cur.y + 15), ImVec2(cur.x + 8, cur.y + 11), IM_COL32(255, 255, 255, 240), 2.0f);
-    dl->AddLine(ImVec2(cur.x + 12, cur.y + 17), ImVec2(cur.x + 12, cur.y + 9), IM_COL32(255, 255, 255, 255), 2.2f);
-    dl->AddLine(ImVec2(cur.x + 16, cur.y + 15), ImVec2(cur.x + 16, cur.y + 11), IM_COL32(255, 255, 255, 240), 2.0f);
-
-    ImGui::Dummy(ImVec2(26, 1));
-    ImGui::SameLine();
-    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
+    ImGui::SetCursorPos(ImVec2(S(14) + r * 2.0f + S(10), S(16) + S(4)));
     ImGui::TextColored(th.textPrimary, "Klara");
-    ImGui::SameLine();
-    ImGui::TextColored(th.textSecondary, "v1.1.10");
+    ImGui::SameLine(0.0f, S(6));
+    ImGui::TextColored(th.textSecondary, "v1.2");
 
-    // Standalone KlaraAPO Engine Status & Manager Button
-    ImGui::SameLine(0.0f, 10.0f);
-    {
-        bool klaraOn = apoStatus_.anyEndpointInstalled;
-        ImVec4 btnBg = klaraOn
-            ? (apoStatus_.engineActiveInAudiodg ? th.accentGreen : th.accent)
-            : th.accentGame;
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(btnBg.x, btnBg.y, btnBg.z, 0.22f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(btnBg.x, btnBg.y, btnBg.z, 0.36f));
-        ImGui::PushStyleColor(ImGuiCol_Text, btnBg);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 3.0f);
-        const char* apoBtnTxt = klaraOn
-            ? (apoStatus_.engineActiveInAudiodg ? L("● KlaraAPO 独立运行", "● KlaraAPO Active")
-                                                : L("● KlaraAPO 已就绪", "● KlaraAPO Ready"))
-            : L("安装独立 KlaraAPO", "Install KlaraAPO");
-        if (ImGui::Button(apoBtnTxt, ImVec2(0, 26.0f))) {
-            refreshApoStatus();
-            openApoModal_ = true;
+    ImGui::SetCursorPosY(S(64));
+
+    // 4 Clean Navigation Items (SteelSeries GG / NVIDIA Broadcast / 小黑盒 inspired)
+    struct NavItem { NavTab tab; const char* zh; const char* en; };
+    const NavItem items[4] = {
+        {NavTab::EqStudio,       "耳机 EQ 调音", "Headphone EQ"},
+        {NavTab::MicStudio,      "麦克风工作室", "Mic Studio"},
+        {NavTab::GameAutoSwitch, "游戏自动切换", "Auto Switch"},
+        {NavTab::EngineSettings, "引擎与设置",   "Engine & Setup"}
+    };
+
+    const float navW = width - S(28);
+    const float navH = S(40);
+    for (const auto& it : items) {
+        bool isActive = (activeTab_ == it.tab);
+        ImVec2 itemPos = ImGui::GetCursorScreenPos();
+
+        if (isActive) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(th.accent.x, th.accent.y, th.accent.z, config_.darkTheme ? 0.22f : 0.14f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(th.accent.x, th.accent.y, th.accent.z, config_.darkTheme ? 0.30f : 0.20f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.34f));
+            ImGui::PushStyleColor(ImGuiCol_Text, th.accent);
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, th.inputHover);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.16f));
+            ImGui::PushStyleColor(ImGuiCol_Text, th.textPrimary);
         }
-        ImGui::PopStyleColor(3);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 3.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.14f, 0.5f));
+        if (ImGui::Button(L(it.zh, it.en), ImVec2(navW, navH))) {
+            activeTab_ = it.tab;
+            if (activeTab_ == NavTab::EngineSettings) refreshApoStatus();
+        }
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(4);
+
+        // Sleek glowing left indicator bar on active tab (like SteelSeries GG!)
+        if (isActive) {
+            dl->AddRectFilled(
+                ImVec2(itemPos.x, itemPos.y + S(8)),
+                ImVec2(itemPos.x + S(3.5f), itemPos.y + navH - S(8)),
+                ImGui::GetColorU32(th.accent), S(2.0f));
+        }
+
+        // Small warning dot on Engine tab if KlaraAPO not yet active
+        if (it.tab == NavTab::EngineSettings && !apoStatus_.engineActiveInAudiodg) {
+            ImVec4 dotCol = apoStatus_.anyEndpointInstalled ? th.accent : th.accentOrange;
+            dl->AddCircleFilled(ImVec2(itemPos.x + navW - S(14), itemPos.y + navH * 0.5f), S(4.0f),
+                                ImGui::GetColorU32(dotCol), 16);
+        }
+        ImGui::Dummy(ImVec2(1, S(2)));
     }
 
-    // Live EQ + Game Status Pill
-    ImGui::SameLine(0.0f, 16.0f);
-    std::string eqBadge;
-    ImVec4 pillCol = th.accent;
-    if (isEqBypassed_) {
-        eqBadge = L("● 耳机原声 (EQ关闭)", "● Raw Audio (EQ Off)");
-        pillCol = th.textSecondary;
-    } else if (isGameModeActive_) {
-        eqBadge = std::string(L("● 游戏模式: ", "● Game Mode: ")) + ConfigStore::wideToUtf8(config_.gameEqFile);
-        if (!activeGameName_.empty()) eqBadge += " [" + ConfigStore::wideToUtf8(activeGameName_) + "]";
-        pillCol = th.accentGame;
+    // Bottom Pinned Live Status & Quick Controls
+    const float footerH = S(162);
+    float footerY = height - footerH - S(14);
+    if (footerY > ImGui::GetCursorPosY() + S(12)) {
+        ImGui::SetCursorPosY(footerY);
+    }
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.cardSubBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(10), S(10)));
+    ImGui::BeginChild("##SideStatus", ImVec2(navW, S(116)), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+    // EQ Live Status
+    ImVec4 eqCol = isEqBypassed_ ? th.textSecondary : (isGameModeActive_ ? th.accentOrange : th.accent);
+    std::string eqLine = isEqBypassed_
+        ? L("● 耳机原声 (关EQ)", "● Raw Audio (Off)")
+        : (isGameModeActive_ ? L("● 游戏 EQ 生效中", "● Game EQ Active")
+                             : L("● 一般 EQ 生效中", "● Normal EQ Active"));
+    ImGui::TextColored(eqCol, "%s", eqLine.c_str());
+
+    // APO Engine Status
+    if (apoStatus_.engineActiveInAudiodg) {
+        ImGui::TextColored(th.accentGreen, "%s", L("● KlaraAPO 独立运行", "● KlaraAPO Active"));
+    } else if (apoStatus_.anyEndpointInstalled) {
+        ImGui::TextColored(th.accent, "%s", L("● KlaraAPO 已就绪", "● KlaraAPO Ready"));
     } else {
-        eqBadge = std::string(L("● 一般模式: ", "● Normal EQ: ")) + ConfigStore::wideToUtf8(config_.normalEqFile);
-        pillCol = th.accent;
-    }
-    ImGui::TextColored(pillCol, "%s", eqBadge.c_str());
-
-    if (router_.isRunning()) {
-        ImGui::SameLine(0.0f, 12.0f);
-        ImGui::TextColored(th.accentGreen, "%s", L("● 麦克风运行中", "● Mic Active"));
-    }
-    if (config_.funVoiceMode != FunVoiceMode::Off) {
-        ImGui::SameLine(0.0f, 10.0f);
-        ImGui::TextColored(th.accentGame, "[FX: %s]", funModeName(static_cast<int>(config_.funVoiceMode), en));
+        ImGui::TextColored(th.accentOrange, "%s", L("● 需安装 KlaraAPO", "● Install KlaraAPO"));
     }
 
-    // Right-aligned Theme / Language / Hide to Tray buttons
-    const float btnW1 = 78.0f, btnW2 = 72.0f, btnW3 = 94.0f;
-    float rightStart = ImGui::GetWindowWidth() - (btnW1 + btnW2 + btnW3 + 32.0f);
-    if (rightStart > ImGui::GetCursorPosX() + 10.0f) {
-        ImGui::SameLine();
-        ImGui::SetCursorPosX(rightStart);
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 3.0f);
+    ImGui::Dummy(ImVec2(1, S(4)));
+    // Quick Mic Engine Toggle Button
+    bool micOn = router_.isRunning();
+    if (drawSolidButton(micOn ? L("● 麦克风运行中", "● Mic Active") : L("启动麦克风引擎", "Start Mic Engine"),
+                        ImVec2(-1.0f, S(32)),
+                        micOn ? th.accentGreen : th.accent,
+                        micOn ? th.accentGreenHover : th.accentHover,
+                        micOn ? th.accentGreenActive : th.accentActive)) {
+        toggleMicEngine(!micOn);
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 
-        if (ImGui::Button(config_.darkTheme ? L("浅色主题", "Light") : L("暗色主题", "Dark"), ImVec2(btnW1, 26.0f))) {
-            config_.darkTheme = !config_.darkTheme;
-            themeDirty_ = true;
-            saveConfig();
-        }
-        ImGui::SameLine(0.0f, 6.0f);
-        if (ImGui::Button(en ? "简体中文" : "English", ImVec2(btnW2, 26.0f))) {
-            config_.language = en ? AppLang::ZhCN : AppLang::EnUS;
-            saveConfig();
-            addOrUpdateTrayIcon();
-        }
-        ImGui::SameLine(0.0f, 6.0f);
-        if (ImGui::Button(L("缩至托盘", "To Tray"), ImVec2(btnW3, 26.0f))) {
-            hideToTray();
-        }
+    ImGui::Dummy(ImVec2(1, S(6)));
+
+    // Bottom Quick Row: Theme Toggle + Hide to Tray
+    const float halfW = std::floor((navW - S(6)) * 0.5f);
+    if (ImGui::Button(config_.darkTheme ? L("浅色", "Light") : L("暗色", "Dark"), ImVec2(halfW, S(30)))) {
+        config_.darkTheme = !config_.darkTheme;
+        themeDirty_ = true;
+        saveConfig();
+    }
+    ImGui::SameLine(0.0f, S(6));
+    if (ImGui::Button(L("托盘", "Tray"), ImVec2(navW - halfW - S(6), S(30)))) {
+        hideToTray();
     }
 
     ImGui::EndChild();
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
 }
 
-void TrayApp::drawLeftEqPane(float paneWidth, float paneHeight) {
+void TrayApp::drawEqStudioPage(float width, float height) {
     const bool en = (config_.language == AppLang::EnUS);
     ThemePalette th = getTheme(config_.darkTheme);
     auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
 
-    ImGui::BeginChild("##LeftEqPane", ImVec2(paneWidth, paneHeight), ImGuiChildFlags_Border);
-
-    // --- Section Title & Mode Segmented Bar ---
-    ImGui::TextColored(th.textPrimary, "%s", L("耳机 EQ 图形调音台", "Headphone Parametric EQ Studio"));
-    ImGui::SameLine();
+    // 1. Page Header + 4-Mode Segmented Control Bar
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(th.textPrimary, "%s", L("耳机参数均衡器 (EQ Studio)", "Headphone Parametric EQ Studio"));
     if (editorDirty_) {
-        ImGui::TextColored(th.accentGame, "%s", L("● 实时试听中 (未保存)", "● Live Preview (Unsaved)"));
+        ImGui::SameLine(0.0f, S(12));
+        ImGui::TextColored(th.accentOrange, "%s", L("● 实时试听中（未保存）", "● Live Preview (Unsaved)"));
     } else if (!lastErrorText_.empty()) {
+        ImGui::SameLine(0.0f, S(12));
         ImGui::TextColored(th.accentDanger, "%s", ConfigStore::wideToUtf8(lastErrorText_).c_str());
     }
 
-    // 4 Mode Pills ("EQ Off" FIRST!)
     const char* modeLabels[4] = {
-        L("关闭 EQ (原声)", "EQ Off (Raw)"),
-        L("自动检测游戏", "Auto Game"),
-        L("强制一般 EQ", "Normal EQ"),
-        L("强制游戏 EQ", "Game EQ")
+        L("关闭 EQ (耳机原声)", "EQ Off (Raw)"),
+        L("自动检测游戏",       "Auto Detect Game"),
+        L("强制一般 EQ",        "Force Normal EQ"),
+        L("强制游戏 EQ",        "Force Game EQ")
     };
-    float pillW = (ImGui::GetContentRegionAvail().x - 18.0f) * 0.25f;
+    const float modeGap = S(8);
+    const float modeBtnW = std::floor((width - modeGap * 3.0f) * 0.25f);
+    const float modeBtnH = S(34);
     for (int m = 0; m < 4; ++m) {
-        if (m > 0) ImGui::SameLine(0.0f, 6.0f);
+        if (m > 0) ImGui::SameLine(0.0f, modeGap);
         bool active = (static_cast<int>(config_.eqMode) == m);
-        ImVec4 activeBg = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentGame : th.accent);
+        bool clicked = false;
         if (active) {
-            ImGui::PushStyleColor(ImGuiCol_Button, activeBg);
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, activeBg);
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+            ImVec4 bCol = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentOrange : th.accent);
+            ImVec4 hCol = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentOrangeHover : th.accentHover);
+            ImVec4 aCol = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentOrangeActive : th.accentActive);
+            clicked = drawSolidButton(modeLabels[m], ImVec2(modeBtnW, modeBtnH), bCol, hCol, aCol);
+        } else {
+            clicked = ImGui::Button(modeLabels[m], ImVec2(modeBtnW, modeBtnH));
         }
-        if (ImGui::Button(modeLabels[m], ImVec2(pillW, 26.0f))) {
+        if (clicked) {
             config_.eqMode = static_cast<EqSwitchMode>(m);
             saveConfig();
             evaluateEqState(true);
             if (m == 2 && !config_.normalEqFile.empty()) loadProfileIntoEditor(config_.normalEqFile);
             if (m == 3 && !config_.gameEqFile.empty()) loadProfileIntoEditor(config_.gameEqFile);
         }
-        if (active) ImGui::PopStyleColor(3);
     }
 
-    // Normal EQ & Game EQ selectors + Edit / Save / New / Save As / Delete
-    const float comboW = 148.0f;
+    ImGui::Dummy(ImVec2(1, S(2)));
+
+    // 2. Preset Toolbar (Clean single row, zero truncation!)
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textSecondary, "%s", L("一般:", "Normal:"));
-    ImGui::SameLine(0.0f, 4.0f);
-    ImGui::SetNextItemWidth(comboW);
-    std::string normalUtf8 = ConfigStore::wideToUtf8(config_.normalEqFile);
-    if (ImGui::BeginCombo("##NormalEqCmb", normalUtf8.c_str())) {
-        for (const auto& p : eqProfiles_) {
-            std::string u = ConfigStore::wideToUtf8(p);
-            bool sel = (ConfigStore::toLower(p) == ConfigStore::toLower(config_.normalEqFile));
-            if (ImGui::Selectable(u.c_str(), sel)) {
-                config_.normalEqFile = p;
-                saveConfig();
-                loadProfileIntoEditor(p);
-                evaluateEqState(true);
-            }
-        }
-        ImGui::EndCombo();
-    }
-
-    ImGui::SameLine(0.0f, 8.0f);
-    ImGui::TextColored(th.textSecondary, "%s", L("游戏:", "Game:"));
-    ImGui::SameLine(0.0f, 4.0f);
-    ImGui::SetNextItemWidth(comboW);
-    std::string gameUtf8 = ConfigStore::wideToUtf8(config_.gameEqFile);
-    if (ImGui::BeginCombo("##GameEqCmb", gameUtf8.c_str())) {
-        for (const auto& p : eqProfiles_) {
-            std::string u = ConfigStore::wideToUtf8(p);
-            bool sel = (ConfigStore::toLower(p) == ConfigStore::toLower(config_.gameEqFile));
-            if (ImGui::Selectable(u.c_str(), sel)) {
-                config_.gameEqFile = p;
-                saveConfig();
-                loadProfileIntoEditor(p);
-                evaluateEqState(true);
-            }
-        }
-        ImGui::EndCombo();
-    }
-
-    ImGui::SameLine(0.0f, 6.0f);
-    if (ImGui::Button(L("刷新", "Reload"))) {
-        refreshEqProfiles();
-    }
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::Button(L("目录", "Dir"))) {
-        ShellExecuteW(hwnd_, L"open", eapo_.localProfilesDir().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    }
-
-    // Currently Editing File Bar + New / Save / Save As / Delete
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textSecondary, "%s", L("正在编辑:", "Editing:"));
-    ImGui::SameLine(0.0f, 4.0f);
-    ImGui::SetNextItemWidth(165.0f);
-    std::string editingUtf8 = ConfigStore::wideToUtf8(editorEq_.fileName);
-    if (ImGui::BeginCombo("##EditingEqCmb", editingUtf8.c_str())) {
+    ImGui::TextColored(th.textSecondary, "%s", L("当前预设:", "Profile:"));
+    ImGui::SameLine(0.0f, S(8));
+    ImGui::SetNextItemWidth(S(240));
+    std::string edName = ConfigStore::wideToUtf8(editorEq_.fileName);
+    if (ImGui::BeginCombo("##EditEqCmb", edName.c_str())) {
         for (const auto& p : eqProfiles_) {
             std::string u = ConfigStore::wideToUtf8(p);
             bool sel = (ConfigStore::toLower(p) == ConfigStore::toLower(editorEq_.fileName));
             if (ImGui::Selectable(u.c_str(), sel)) {
                 loadProfileIntoEditor(p);
-                livePreviewEditorEq();
+                if (!isEqBypassed_) {
+                    editorPreviewPending_ = true;
+                }
             }
         }
         ImGui::EndCombo();
     }
 
-    ImGui::SameLine(0.0f, 6.0f);
-    if (ImGui::Button(L("+新建", "+New"))) {
+    const float actH = S(30);
+    ImGui::SameLine(0.0f, S(8));
+    if (ImGui::Button(L("+ 新建", "+ New"), ImVec2(S(74), actH))) {
         saveAsIsNew_ = true;
-        std::snprintf(saveAsNameBuf_, sizeof(saveAsNameBuf_), "my_eq.txt");
+        std::snprintf(saveAsNameBuf_, sizeof(saveAsNameBuf_), "custom_eq.txt");
         openSaveAsModal_ = true;
     }
-    ImGui::SameLine(0.0f, 4.0f);
+    ImGui::SameLine(0.0f, S(6));
     if (editorDirty_) {
-        ImGui::PushStyleColor(ImGuiCol_Button, th.accent);
-        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+        if (drawSolidButton(L("保存修改", "Save"), ImVec2(S(84), actH), th.accent, th.accentHover, th.accentActive)) {
+            saveEditorEq(editorEq_.fileName);
+        }
+    } else {
+        if (ImGui::Button(L("保存", "Save"), ImVec2(S(68), actH))) {
+            saveEditorEq(editorEq_.fileName);
+        }
     }
-    if (ImGui::Button(L("保存", "Save"))) {
-        saveEditorEq(editorEq_.fileName);
-    }
-    if (editorDirty_) ImGui::PopStyleColor(2);
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::Button(L("另存为", "Save As"))) {
+    ImGui::SameLine(0.0f, S(6));
+    if (ImGui::Button(L("另存为", "Save As"), ImVec2(S(74), actH))) {
         saveAsIsNew_ = false;
-        std::string cur = ConfigStore::wideToUtf8(editorEq_.fileName);
-        std::snprintf(saveAsNameBuf_, sizeof(saveAsNameBuf_), "%s", cur.c_str());
+        std::snprintf(saveAsNameBuf_, sizeof(saveAsNameBuf_), "%s", edName.c_str());
         openSaveAsModal_ = true;
     }
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::Button(L("删除", "Del"))) {
+    ImGui::SameLine(0.0f, S(6));
+    ImGui::BeginDisabled(eqProfiles_.size() <= 1);
+    if (ImGui::Button(L("删除", "Delete"), ImVec2(S(62), actH))) {
         deleteEditorEq();
     }
+    ImGui::EndDisabled();
+    ImGui::SameLine(0.0f, S(6));
+    if (ImGui::Button(L("打开目录", "Folder"), ImVec2(S(84), actH))) {
+        ShellExecuteW(hwnd_, L"open", eapo_.localProfilesDir().c_str(), nullptr, nullptr, SW_SHOW);
+    }
 
-    // ================= SteelSeries GG Style Parametric EQ Graph =================
+    ImGui::Dummy(ImVec2(1, S(4)));
+
+    // Compute exact remaining vertical budget so TOP CURVE + BOTTOM FADERS + INSPECTOR fit 100% with ZERO scrollbars!
+    const float inspectorH = S(50);
+    const float gapY = S(10);
+    const float remainingH = std::max(S(310), height - (ImGui::GetCursorPosY()) - inspectorH - gapY * 2.0f);
+    const float graphCardH = std::floor(remainingH * 0.50f);
+    const float faderCardH = remainingH - graphCardH;
+
+    // 3. TOP CARD: Razor-Sharp 4x MSAA SteelSeries GG Frequency Response Graph (100% full width)
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::BeginChild("##EqGraphCard", ImVec2(width, graphCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     {
-        const float graphW = ImGui::GetContentRegionAvail().x;
-        const float graphH = 166.0f;
-        ImVec2 gPos = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 gPos = ImGui::GetWindowPos();
+        const ImVec2 gSize = ImGui::GetWindowSize();
 
-        ImGui::InvisibleButton("##EqGraphCanvas", ImVec2(graphW, graphH));
-        bool gHovered = ImGui::IsItemHovered();
+        const float padL = std::floor(S(46));
+        const float padR = std::floor(S(18));
+        const float padT = std::floor(S(24));
+        const float padB = std::floor(S(26));
+        const float plotX0 = gPos.x + padL;
+        const float plotY0 = gPos.y + padT;
+        const float plotW = std::max(80.0f, gSize.x - padL - padR);
+        const float plotH = std::max(60.0f, gSize.y - padT - padB);
+        const float plotX1 = plotX0 + plotW;
+        const float plotY1 = plotY0 + plotH;
 
-        dl->AddRectFilled(gPos, ImVec2(gPos.x + graphW, gPos.y + graphH), ImGui::GetColorU32(th.graphBg), 8.0f);
-        dl->AddRect(gPos, ImVec2(gPos.x + graphW, gPos.y + graphH), ImGui::GetColorU32(th.cardBorder), 8.0f);
+        constexpr float kMinHz = 20.0f;
+        constexpr float kMaxHz = 20000.0f;
+        constexpr float kMaxDb = 15.0f;
+        const float logMin = std::log10(kMinHz);
+        const float logMax = std::log10(kMaxHz);
 
-        const float padL = 36.0f, padR = 12.0f, padT = 18.0f, padB = 20.0f;
-        const float plotL = gPos.x + padL, plotR = gPos.x + graphW - padR;
-        const float plotT = gPos.y + padT, plotB = gPos.y + graphH - padB;
-        const float plotW = plotR - plotL, plotH = plotB - plotT;
-
-        auto freqToX = [&](float f) {
-            float t = (std::log10(std::clamp(f, 20.0f, 20000.0f)) - std::log10(20.0f)) / (std::log10(20000.0f) - std::log10(20.0f));
-            return plotL + t * plotW;
+        auto freqToX = [&](float hz) -> float {
+            float t = (std::log10(std::clamp(hz, kMinHz, kMaxHz)) - logMin) / (logMax - logMin);
+            return plotX0 + t * plotW;
         };
-        auto xToFreq = [&](float x) {
-            float t = std::clamp((x - plotL) / plotW, 0.0f, 1.0f);
-            return 20.0f * std::pow(1000.0f, t);
+        auto xToFreq = [&](float x) -> float {
+            float t = std::clamp((x - plotX0) / plotW, 0.0f, 1.0f);
+            return std::pow(10.0f, logMin + t * (logMax - logMin));
         };
-        auto dbToY = [&](float db) {
-            float t = (12.0f - std::clamp(db, -12.0f, 12.0f)) / 24.0f;
-            return plotT + t * plotH;
+        auto dbToY = [&](float db) -> float {
+            float t = (kMaxDb - std::clamp(db, -kMaxDb, kMaxDb)) / (2.0f * kMaxDb);
+            return plotY0 + t * plotH;
         };
-        auto yToDb = [&](float y) {
-            float t = std::clamp((y - plotT) / plotH, 0.0f, 1.0f);
-            return 12.0f - t * 24.0f;
+        auto yToDb = [&](float y) -> float {
+            float t = std::clamp((y - plotY0) / plotH, 0.0f, 1.0f);
+            return kMaxDb - t * (2.0f * kMaxDb);
         };
 
-        // Top acoustic zone headers (SteelSeries GG Sonar touch!)
-        const char* zones[6] = {"SUB", "BASS", "LOW MIDS", "MID", "UPPER MIDS", "HIGHS"};
-        const float zoneFreqs[6] = {32.0f, 100.0f, 300.0f, 1000.0f, 3200.0f, 11000.0f};
-        for (int z = 0; z < 6; ++z) {
-            float zx = freqToX(zoneFreqs[z]);
-            ImVec2 sz = ImGui::CalcTextSize(zones[z]);
-            dl->AddText(ImVec2(zx - sz.x * 0.5f, gPos.y + 2.0f), ImGui::GetColorU32(th.textSecondary), zones[z]);
+        // Top band zone labels
+        const struct { const char* name; float hz; } zones[6] = {
+            {"SUB", 34.0f}, {"BASS", 92.0f}, {"LOW MIDS", 260.0f},
+            {"MID", 900.0f}, {"UPPER MIDS", 3200.0f}, {"HIGHS", 11000.0f}
+        };
+        for (const auto& z : zones) {
+            ImVec2 sz = ImGui::CalcTextSize(z.name);
+            dl->AddText(ImVec2(std::floor(freqToX(z.hz) - sz.x * 0.5f), std::floor(gPos.y + S(4))),
+                        ImGui::GetColorU32(th.textSecondary), z.name);
         }
 
-        // Horizontal dB grid lines (+12, +6, 0, -6, -12)
-        const float dbLines[5] = {12.0f, 6.0f, 0.0f, -6.0f, -12.0f};
-        for (float db : dbLines) {
-            float y = dbToY(db);
-            dl->AddLine(ImVec2(plotL, y), ImVec2(plotR, y),
-                        ImGui::GetColorU32(db == 0.0f ? th.graphZero : th.graphGrid), db == 0.0f ? 1.4f : 1.0f);
-            char lbl[12];
-            std::snprintf(lbl, sizeof(lbl), "%+.0f", db);
-            if (db == 0.0f) std::snprintf(lbl, sizeof(lbl), " 0");
-            dl->AddText(ImVec2(gPos.x + 5.0f, y - 7.0f), ImGui::GetColorU32(th.textSecondary), lbl);
+        // Crisp integer-snapped vertical log-frequency grid lines
+        const float gridHz[10] = {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
+        for (float f : gridHz) {
+            float x = std::floor(freqToX(f)) + 0.5f;
+            dl->AddLine(ImVec2(x, plotY0), ImVec2(x, plotY1), ImGui::GetColorU32(th.graphGrid), 1.0f);
+            std::string lbl = formatFreqShort(f);
+            ImVec2 sz = ImGui::CalcTextSize(lbl.c_str());
+            float tx = std::clamp(x - sz.x * 0.5f, gPos.x + 2.0f, gPos.x + gSize.x - sz.x - 2.0f);
+            dl->AddText(ImVec2(std::floor(tx), std::floor(plotY1 + S(4))), ImGui::GetColorU32(th.textSecondary), lbl.c_str());
         }
 
-        // Vertical log frequency grid lines
-        const float fTicks[10] = {20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000};
-        for (float f : fTicks) {
-            float x = freqToX(f);
-            dl->AddLine(ImVec2(x, plotT), ImVec2(x, plotB), ImGui::GetColorU32(th.graphGrid), 1.0f);
-            std::string fl = formatFreqShort(f);
-            ImVec2 sz = ImGui::CalcTextSize(fl.c_str());
-            dl->AddText(ImVec2(x - sz.x * 0.5f, plotB + 3.0f), ImGui::GetColorU32(th.textSecondary), fl.c_str());
+        // Crisp horizontal dB grid lines
+        const float gridDb[5] = {12.0f, 6.0f, 0.0f, -6.0f, -12.0f};
+        for (float d : gridDb) {
+            float y = std::floor(dbToY(d)) + 0.5f;
+            bool isZero = (std::fabs(d) < 0.1f);
+            dl->AddLine(ImVec2(plotX0, y), ImVec2(plotX1, y),
+                        ImGui::GetColorU32(isZero ? th.graphZero : th.graphGrid), isZero ? 1.5f : 1.0f);
+            char dbLbl[12];
+            if (isZero) std::snprintf(dbLbl, sizeof(dbLbl), "0");
+            else std::snprintf(dbLbl, sizeof(dbLbl), "%+.0f", d);
+            ImVec2 sz = ImGui::CalcTextSize(dbLbl);
+            dl->AddText(ImVec2(std::floor(plotX0 - sz.x - S(8)), std::floor(y - sz.y * 0.5f)),
+                        ImGui::GetColorU32(th.textSecondary), dbLbl);
         }
 
-        // Evaluate & draw summed Biquad frequency response curve (200 log samples)
-        constexpr int kCurvePts = 200;
-        ImVec2 pts[kCurvePts];
-        ImVec2 selPts[kCurvePts];
+        // Smooth total EQ frequency response curve + smooth anti-aliased quad gradient fill!
+        constexpr int kCurvePts = 220;
+        ImVec2 curvePts[kCurvePts];
         const float zeroY = dbToY(0.0f);
-        const bool hasSel = (selectedBandIdx_ >= 0 && static_cast<size_t>(selectedBandIdx_) < editorEq_.bands.size());
+        ImVec4 curveCol = isEqBypassed_ ? th.textSecondary : (isGameModeActive_ ? th.accentOrange : th.accent);
+
+        ImU32 fillTopCol = ImGui::GetColorU32(ImVec4(curveCol.x, curveCol.y, curveCol.z, config_.darkTheme ? 0.24f : 0.18f));
+        ImU32 fillZeroCol = ImGui::GetColorU32(ImVec4(curveCol.x, curveCol.y, curveCol.z, 0.02f));
 
         for (int i = 0; i < kCurvePts; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(kCurvePts - 1);
-            float f = 20.0f * std::pow(1000.0f, t);
-            float totalDb = editorEq_.totalMagnitudeDb(f, false);
-            pts[i] = ImVec2(plotL + t * plotW, dbToY(totalDb));
+            float hz = std::pow(10.0f, logMin + t * (logMax - logMin));
+            float db = isEqBypassed_ ? 0.0f : editorEq_.totalMagnitudeDb(hz, false);
+            curvePts[i] = ImVec2(plotX0 + t * plotW, dbToY(db));
+        }
 
-            if (hasSel) {
-                float sDb = EqProfile::bandMagnitudeDb(editorEq_.bands[selectedBandIdx_], f);
-                selPts[i] = ImVec2(plotL + t * plotW, dbToY(sDb));
+        // Smooth quad strip fill under curve (zero jagged vertical scanlines!)
+        for (int i = 0; i + 1 < kCurvePts; ++i) {
+            dl->AddQuadFilled(
+                curvePts[i],
+                curvePts[i + 1],
+                ImVec2(curvePts[i + 1].x, zeroY),
+                ImVec2(curvePts[i].x, zeroY),
+                fillTopCol);
+        }
+        (void)fillZeroCol;
+
+        // Selected single-band contribution preview curve
+        if (!isEqBypassed_ && selectedBandIdx_ >= 0 && selectedBandIdx_ < static_cast<int>(editorEq_.bands.size())) {
+            const auto& sb = editorEq_.bands[selectedBandIdx_];
+            if (sb.enabled) {
+                ImVec2 bandPts[kCurvePts];
+                for (int i = 0; i < kCurvePts; ++i) {
+                    float t = static_cast<float>(i) / static_cast<float>(kCurvePts - 1);
+                    float hz = std::pow(10.0f, logMin + t * (logMax - logMin));
+                    bandPts[i] = ImVec2(plotX0 + t * plotW, dbToY(EqProfile::bandMagnitudeDb(sb, hz)));
+                }
+                ImU32 sc = bandNodeColor(selectedBandIdx_);
+                ImU32 scSoft = (sc & 0x00FFFFFF) | 0x78000000;
+                dl->AddPolyline(bandPts, kCurvePts, scSoft, ImDrawFlags_None, 1.5f);
             }
         }
 
-        // Soft translucent shaded area under summed curve
-        ImU32 fillCol = ImGui::GetColorU32(ImVec4(th.accent.x, th.accent.y, th.accent.z, config_.darkTheme ? 0.16f : 0.14f));
-        for (int i = 0; i < kCurvePts - 1; ++i) {
-            dl->AddQuadFilled(pts[i], pts[i + 1], ImVec2(pts[i + 1].x, zeroY), ImVec2(pts[i].x, zeroY), fillCol);
-        }
+        // Crisp main total EQ response polyline
+        dl->AddPolyline(curvePts, kCurvePts, ImGui::GetColorU32(curveCol), ImDrawFlags_None, 2.5f);
 
-        // Subtle individual curve for currently selected band
-        if (hasSel && editorEq_.bands[selectedBandIdx_].enabled) {
-            ImU32 sc = bandNodeColor(static_cast<size_t>(selectedBandIdx_));
-            ImU32 scSoft = (sc & 0x00FFFFFFu) | 0x88000000u;
-            dl->AddPolyline(selPts, kCurvePts, scSoft, ImDrawFlags_None, 1.5f);
-        }
+        // Interactive Canvas Overlay for Dragging Band Nodes + Mouse Wheel Q
+        ImGui::SetCursorScreenPos(ImVec2(plotX0, plotY0));
+        ImGui::InvisibleButton("##EqPlotCanvas", ImVec2(plotW, plotH));
+        bool canvasHovered = ImGui::IsItemHovered();
+        const ImVec2 mouse = ImGui::GetIO().MousePos;
 
-        // Glowing summed response curve (outer soft glow + crisp inner line)
-        dl->AddPolyline(pts, kCurvePts, ImGui::GetColorU32(ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.35f)), ImDrawFlags_None, 5.0f);
-        dl->AddPolyline(pts, kCurvePts, ImGui::GetColorU32(th.accent), ImDrawFlags_None, 2.2f);
-
-        // Interactive draggable band nodes (SteelSeries GG glowing colored dots!)
-        ImVec2 mouse = ImGui::GetIO().MousePos;
         int hoveredNode = -1;
         for (size_t i = 0; i < editorEq_.bands.size(); ++i) {
-            auto& b = editorEq_.bands[i];
-            ImVec2 np(freqToX(b.freqHz), dbToY(b.gainDb));
-            ImU32 col = b.enabled ? bandNodeColor(i) : ImGui::GetColorU32(th.textSecondary);
-
-            float dist = std::hypot(mouse.x - np.x, mouse.y - np.y);
-            if (gHovered && dist <= 12.0f) hoveredNode = static_cast<int>(i);
-
-            bool isSel = (static_cast<int>(i) == selectedBandIdx_);
-            if (b.enabled) {
-                ImU32 halo = (col & 0x00FFFFFFu) | (isSel ? 0x55000000u : 0x33000000u);
-                dl->AddCircleFilled(np, isSel ? 11.5f : 8.5f, halo);
+            const auto& b = editorEq_.bands[i];
+            float nx = freqToX(b.freqHz);
+            float ny = dbToY((b.type == EqFilterType::LP || b.type == EqFilterType::HP) ? 0.0f : b.gainDb);
+            float dx = mouse.x - nx;
+            float dy = mouse.y - ny;
+            if (dx * dx + dy * dy <= S(16.0f) * S(16.0f)) {
+                hoveredNode = static_cast<int>(i);
             }
-            dl->AddCircleFilled(np, isSel ? 6.2f : 5.0f, col);
-            dl->AddCircle(np, isSel ? 6.2f : 5.0f, IM_COL32(255, 255, 255, isSel ? 230 : 120), 0, 1.4f);
         }
 
-        // Mouse drag & wheel interaction on graph nodes
-        if (hoveredNode >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+        if (canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hoveredNode >= 0) {
             selectedBandIdx_ = hoveredNode;
             draggingGraphBand_ = hoveredNode;
         }
-        if (hoveredNode >= 0 && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
-            editorEq_.bands[hoveredNode].enabled = !editorEq_.bands[hoveredNode].enabled;
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            draggingGraphBand_ = -1;
+        }
+        if (draggingGraphBand_ >= 0 && draggingGraphBand_ < static_cast<int>(editorEq_.bands.size())) {
+            auto& b = editorEq_.bands[draggingGraphBand_];
+            float newHz = std::round(xToFreq(mouse.x));
+            if (newHz >= 1000.0f) newHz = std::round(newHz / 10.0f) * 10.0f;
+            b.freqHz = std::clamp(newHz, 20.0f, 20000.0f);
+            if (b.type == EqFilterType::PK || b.type == EqFilterType::LS || b.type == EqFilterType::HS) {
+                float newDb = std::round(yToDb(mouse.y) * 10.0f) / 10.0f;
+                if (std::fabs(newDb) < 0.2f) newDb = 0.0f;
+                b.gainDb = std::clamp(newDb, -15.0f, 15.0f);
+            }
             editorDirty_ = true;
             editorPreviewPending_ = true;
         }
-        if (hoveredNode >= 0 && std::fabs(ImGui::GetIO().MouseWheel) > 0.01f) {
+        if (canvasHovered && hoveredNode >= 0 && std::fabs(ImGui::GetIO().MouseWheel) > 0.01f) {
             auto& b = editorEq_.bands[hoveredNode];
-            b.q = std::clamp(b.q + ImGui::GetIO().MouseWheel * 0.15f, 0.2f, 10.0f);
+            selectedBandIdx_ = hoveredNode;
+            float step = ImGui::GetIO().MouseWheel > 0.0f ? 0.1f : -0.1f;
+            b.q = std::clamp(std::round((b.q + step) * 100.0f) / 100.0f, 0.2f, 10.0f);
             editorDirty_ = true;
             editorPreviewPending_ = true;
         }
-        if (draggingGraphBand_ >= 0) {
-            if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && static_cast<size_t>(draggingGraphBand_) < editorEq_.bands.size()) {
-                auto& b = editorEq_.bands[draggingGraphBand_];
-                b.freqHz = std::round(xToFreq(mouse.x));
-                b.gainDb = std::round(yToDb(mouse.y) * 10.0f) / 10.0f;
-                editorDirty_ = true;
-                editorPreviewPending_ = true;
-            } else {
-                draggingGraphBand_ = -1;
+
+        // Draw crisp glowing band nodes
+        for (size_t i = 0; i < editorEq_.bands.size(); ++i) {
+            const auto& b = editorEq_.bands[i];
+            float nx = freqToX(b.freqHz);
+            float ny = dbToY((b.type == EqFilterType::LP || b.type == EqFilterType::HP) ? 0.0f : b.gainDb);
+            ImU32 ncol = b.enabled ? bandNodeColor(i) : ImGui::GetColorU32(th.textSecondary);
+            bool isSel = (static_cast<int>(i) == selectedBandIdx_);
+            bool isHov = (static_cast<int>(i) == hoveredNode || static_cast<int>(i) == draggingGraphBand_);
+
+            ImU32 haloCol = (ncol & 0x00FFFFFF) | (isSel || isHov ? 0x55000000 : 0x26000000);
+            dl->AddCircleFilled(ImVec2(nx, ny), isSel || isHov ? S(11.5f) : S(8.5f), haloCol, 28);
+            dl->AddCircleFilled(ImVec2(nx, ny), isSel || isHov ? S(6.0f) : S(4.8f), ncol, 24);
+            dl->AddCircle(ImVec2(nx, ny), isSel || isHov ? S(6.0f) : S(4.8f), IM_COL32(255, 255, 255, 230), 24, 1.5f);
+
+            if (isHov) {
+                char tip[64];
+                std::snprintf(tip, sizeof(tip), "F%d · %s Hz · %+.1f dB · Q %.2f",
+                              static_cast<int>(i) + 1, formatFreqShort(b.freqHz).c_str(), b.gainDb, b.q);
+                ImGui::SetTooltip("%s", tip);
             }
         }
-        int tipBand = (draggingGraphBand_ >= 0) ? draggingGraphBand_ : hoveredNode;
-        if (tipBand >= 0 && static_cast<size_t>(tipBand) < editorEq_.bands.size()) {
-            const auto& b = editorEq_.bands[tipBand];
-            ImGui::SetTooltip("F%d (%s)  %.0f Hz   %+.1f dB   Q %.2f\n%s",
-                              tipBand + 1, EqProfile::filterTypeCode(b.type), b.freqHz, b.gainDb, b.q,
-                              L("拖拽改频率/增益 · 滚轮调Q值 · 右键开关", "Drag Hz/Gain · Wheel Q · Right-click On/Off"));
-        }
     }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(1, S(2)));
 
-    // ================= Realtek Audio Console Style Vertical Faders =================
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
-    ImGui::BeginChild("##RealtekFaders", ImVec2(0, 146.0f), ImGuiChildFlags_Border, ImGuiWindowFlags_HorizontalScrollbar);
+    // 4. BOTTOM CARD: 100% Equal-Width Aligned Realtek Fader Deck (ZERO blank space, ZERO scrollbar!)
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(10), S(8)));
+    ImGui::BeginChild("##EqFaderDeck", ImVec2(width, faderCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     {
-        // Preamp fader (leftmost)
-        if (drawRealtekFader("##PreampFader", &editorEq_.preampDb, -15.0f, 12.0f,
-                             "Preamp", th.accent, false, true, th, 48.0f, 106.0f)) {
+        const ImVec2 inner = ImGui::GetContentRegionAvail();
+        const int totalCols = 1 + static_cast<int>(editorEq_.bands.size());
+        const float colW = std::floor(inner.x / static_cast<float>(std::max(1, totalCols)));
+        const float faderTrackH = std::max(S(96), inner.y - S(24));
+
+        // Column 0: Preamp Fader
+        if (drawPrecisionFader("##PreampFdr", &editorEq_.preampDb, -15.0f, 15.0f,
+                               "Preamp", th.accent, selectedBandIdx_ == -1, true, th,
+                               colW, faderTrackH, uiScale_)) {
+            selectedBandIdx_ = -1;
             editorDirty_ = true;
             editorPreviewPending_ = true;
         }
 
+        // Columns 1..N: Filter Band Faders evenly spanning 100% of the deck width!
         for (size_t i = 0; i < editorEq_.bands.size(); ++i) {
-            ImGui::SameLine(0.0f, 4.0f);
+            ImGui::SameLine(0.0f, 0.0f);
             auto& b = editorEq_.bands[i];
-            char fid[32];
-            std::snprintf(fid, sizeof(fid), "##BandFader%zu", i);
-            std::string fl = formatFreqShort(b.freqHz);
+            std::string fId = "##BandFdr_" + std::to_string(i);
+            std::string lbl = formatFreqShort(b.freqHz);
             bool clicked = false;
-            if (drawRealtekFader(fid, &b.gainDb, -12.0f, 12.0f, fl.c_str(), th.accentGame,
-                                 static_cast<int>(i) == selectedBandIdx_, b.enabled, th, 44.0f, 106.0f, &clicked)) {
+            if (drawPrecisionFader(fId.c_str(), &b.gainDb, -15.0f, 15.0f,
+                                   lbl.c_str(), th.accentOrange,
+                                   selectedBandIdx_ == static_cast<int>(i), b.enabled, th,
+                                   colW, faderTrackH, uiScale_, &clicked)) {
                 selectedBandIdx_ = static_cast<int>(i);
                 editorDirty_ = true;
                 editorPreviewPending_ = true;
@@ -1052,539 +1255,910 @@ void TrayApp::drawLeftEqPane(float paneWidth, float paneHeight) {
         }
     }
     ImGui::EndChild();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
 
-    // ================= Selected Band Precision Controls (Custom Hz / dB / Q / Type) =================
-    if (selectedBandIdx_ >= static_cast<int>(editorEq_.bands.size())) {
-        selectedBandIdx_ = editorEq_.bands.empty() ? -1 : static_cast<int>(editorEq_.bands.size()) - 1;
-    }
-    if (selectedBandIdx_ >= 0) {
-        auto& b = editorEq_.bands[selectedBandIdx_];
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(th.accentGame, "F%d", selectedBandIdx_ + 1);
-        ImGui::SameLine(0.0f, 6.0f);
-        if (ImGui::Checkbox("##BandOn", &b.enabled)) {
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-        ImGui::SameLine(0.0f, 6.0f);
-        const char* types[5] = {"PK", "LS", "HS", "LP", "HP"};
-        int curType = static_cast<int>(b.type);
-        ImGui::SetNextItemWidth(54.0f);
-        if (ImGui::Combo("##BandType", &curType, types, 5)) {
-            b.type = static_cast<EqFilterType>(curType);
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-        ImGui::SameLine(0.0f, 6.0f);
-        ImGui::TextColored(th.textSecondary, "Hz:");
-        ImGui::SameLine(0.0f, 3.0f);
-        ImGui::SetNextItemWidth(66.0f);
-        if (ImGui::DragFloat("##BandHz", &b.freqHz, 5.0f, 20.0f, 20000.0f, "%.0f")) {
-            b.freqHz = std::clamp(b.freqHz, 20.0f, 20000.0f);
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-        ImGui::SameLine(0.0f, 6.0f);
-        ImGui::TextColored(th.textSecondary, "dB:");
-        ImGui::SameLine(0.0f, 3.0f);
-        ImGui::SetNextItemWidth(56.0f);
-        if (ImGui::DragFloat("##BandGain", &b.gainDb, 0.1f, -12.0f, 12.0f, "%+.1f")) {
-            b.gainDb = std::clamp(b.gainDb, -12.0f, 12.0f);
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-        ImGui::SameLine(0.0f, 6.0f);
-        ImGui::TextColored(th.textSecondary, "Q:");
-        ImGui::SameLine(0.0f, 3.0f);
-        ImGui::SetNextItemWidth(52.0f);
-        if (ImGui::DragFloat("##BandQ", &b.q, 0.05f, 0.2f, 10.0f, "%.2f")) {
-            b.q = std::clamp(b.q, 0.2f, 10.0f);
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
+    ImGui::Dummy(ImVec2(1, S(2)));
 
-        ImGui::SameLine(0.0f, 8.0f);
-        if (ImGui::Button("+") && editorEq_.bands.size() < 10) {
-            editorEq_.bands.push_back({true, EqFilterType::PK, 1500.0f, 0.0f, 1.0f});
-            selectedBandIdx_ = static_cast<int>(editorEq_.bands.size()) - 1;
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("添加新频段", "Add EQ Band"));
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ImGui::Button("-") && editorEq_.bands.size() > 1) {
-            editorEq_.bands.erase(editorEq_.bands.begin() + selectedBandIdx_);
-            selectedBandIdx_ = std::max(0, selectedBandIdx_ - 1);
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("删除当前频段", "Remove Band"));
-        ImGui::SameLine(0.0f, 4.0f);
-        if (ImGui::Button(L("归零", "Flat"))) {
-            editorEq_.preampDb = 0.0f;
-            for (auto& band : editorEq_.bands) band.gainDb = 0.0f;
-            editorDirty_ = true;
-            editorPreviewPending_ = true;
-        }
-    }
-
-    ImGui::Separator();
-
-    // ================= Game Process Monitor Chips (Mode A · SteelSeries Badge Style) =================
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textPrimary, "%s", L("自动切换游戏名单 (.exe)", "Monitored Games (.exe)"));
-    ImGui::SameLine();
-    if (ImGui::Button(L("+ 从运行中窗口添加", "+ From Running Windows"))) {
-        runningWindows_ = ProcessMonitor::listVisibleWindows();
-        pickerFilter_[0] = '\0';
-        openPickerModal_ = true;
-    }
-    ImGui::SameLine(0.0f, 6.0f);
-    if (ImGui::Button(L("+ 选择 .exe", "+ Browse .exe"))) {
-        browseExeFile();
-    }
-
-    ImGui::BeginChild("##GameChipsArea", ImVec2(0, 0), ImGuiChildFlags_None);
-    if (config_.gameProcesses.empty()) {
-        ImGui::TextColored(th.textSecondary, "%s",
-            L("尚未添加游戏。开启游戏后点击上方「+ 从运行中窗口添加」即可一键识别（反作弊安全）。",
-              "No games added yet. Launch a game and click '+ From Running Windows' (anti-cheat safe)."));
-    } else {
-        int removeIdx = -1;
-        float lineX = 0.0f;
-        float maxW = ImGui::GetContentRegionAvail().x;
-        for (size_t i = 0; i < config_.gameProcesses.size(); ++i) {
-            std::string name = ConfigStore::wideToUtf8(config_.gameProcesses[i]);
-            bool isRunningNow = (!activeGameName_.empty() && config_.gameProcesses[i] == activeGameName_);
-            std::string chipLbl = name + "  x##chip" + std::to_string(i);
-            float chipW = ImGui::CalcTextSize((name + "  x").c_str()).x + 18.0f;
-            if (lineX > 0.0f && lineX + chipW > maxW) {
-                lineX = 0.0f;
-            } else if (lineX > 0.0f) {
-                ImGui::SameLine(0.0f, 6.0f);
+    // 5. Precision Inspector Bar (with explicit -0.1 / +0.1 dB micro-step buttons!)
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(12), S(9)));
+    ImGui::BeginChild("##EqInspectorBar", ImVec2(width, inspectorH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        const float ctrlH = S(30);
+        if (selectedBandIdx_ >= 0 && selectedBandIdx_ < static_cast<int>(editorEq_.bands.size())) {
+            auto& b = editorEq_.bands[selectedBandIdx_];
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(th.accentOrange, "F%d", selectedBandIdx_ + 1);
+            ImGui::SameLine(0.0f, S(8));
+            if (ImGui::Checkbox("##BandOn", &b.enabled)) {
+                editorDirty_ = true; editorPreviewPending_ = true;
             }
-            lineX += chipW + 6.0f;
 
-            if (isRunningNow) {
-                ImGui::PushStyleColor(ImGuiCol_Button, th.accentGreen);
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
+            ImGui::SameLine(0.0f, S(8));
+            const char* types[5] = {"PK", "LS", "HS", "LP", "HP"};
+            int tIdx = static_cast<int>(b.type);
+            ImGui::SetNextItemWidth(S(64));
+            if (ImGui::Combo("##TypeCmb", &tIdx, types, 5)) {
+                b.type = static_cast<EqFilterType>(tIdx);
+                editorDirty_ = true; editorPreviewPending_ = true;
             }
-            if (ImGui::Button(chipLbl.c_str())) {
-                removeIdx = static_cast<int>(i);
+
+            ImGui::SameLine(0.0f, S(10));
+            ImGui::TextColored(th.textSecondary, "Hz:");
+            ImGui::SameLine(0.0f, S(4));
+            ImGui::SetNextItemWidth(S(74));
+            if (ImGui::InputFloat("##HzIn", &b.freqHz, 0.0f, 0.0f, "%.0f")) {
+                b.freqHz = std::clamp(b.freqHz, 20.0f, 20000.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
             }
-            if (isRunningNow) ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", L("点击移除此游戏", "Click to remove game"));
-        }
-        if (removeIdx >= 0) {
-            config_.gameProcesses.erase(config_.gameProcesses.begin() + removeIdx);
-            saveConfig();
-            evaluateEqState(true);
+
+            ImGui::SameLine(0.0f, S(10));
+            ImGui::TextColored(th.textSecondary, "dB:");
+            ImGui::SameLine(0.0f, S(4));
+            if (ImGui::Button("-0.1##DbMinus", ImVec2(S(42), ctrlH))) {
+                b.gainDb = std::clamp(std::round((b.gainDb - 0.1f) * 10.0f) / 10.0f, -15.0f, 15.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::SameLine(0.0f, S(3));
+            ImGui::SetNextItemWidth(S(64));
+            if (ImGui::InputFloat("##DbIn", &b.gainDb, 0.0f, 0.0f, "%+.1f")) {
+                b.gainDb = std::clamp(std::round(b.gainDb * 10.0f) / 10.0f, -15.0f, 15.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::SameLine(0.0f, S(3));
+            if (ImGui::Button("+0.1##DbPlus", ImVec2(S(42), ctrlH))) {
+                b.gainDb = std::clamp(std::round((b.gainDb + 0.1f) * 10.0f) / 10.0f, -15.0f, 15.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+
+            ImGui::SameLine(0.0f, S(10));
+            ImGui::TextColored(th.textSecondary, "Q:");
+            ImGui::SameLine(0.0f, S(4));
+            ImGui::SetNextItemWidth(S(62));
+            if (ImGui::InputFloat("##QIn", &b.q, 0.0f, 0.0f, "%.2f")) {
+                b.q = std::clamp(b.q, 0.2f, 10.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+
+            // Right-aligned Add / Remove / Flat buttons
+            float rightNeed = S(64 + 6 + 64 + 6 + 56);
+            float rightX = ImGui::GetWindowWidth() - rightNeed - S(12);
+            if (rightX > ImGui::GetCursorPosX() + S(8)) {
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(rightX);
+            } else {
+                ImGui::SameLine(0.0f, S(8));
+            }
+
+            ImGui::BeginDisabled(editorEq_.bands.size() >= 12);
+            if (ImGui::Button(L("+ 频段", "+ Band"), ImVec2(S(64), ctrlH))) {
+                EqBand nb;
+                nb.freqHz = 1000.0f;
+                nb.gainDb = 0.0f;
+                nb.q = 1.0f;
+                editorEq_.bands.push_back(nb);
+                selectedBandIdx_ = static_cast<int>(editorEq_.bands.size()) - 1;
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::EndDisabled();
+
+            ImGui::SameLine(0.0f, S(6));
+            ImGui::BeginDisabled(editorEq_.bands.size() <= 1);
+            if (ImGui::Button(L("- 删除", "- Del"), ImVec2(S(64), ctrlH))) {
+                editorEq_.bands.erase(editorEq_.bands.begin() + selectedBandIdx_);
+                selectedBandIdx_ = std::min(selectedBandIdx_, static_cast<int>(editorEq_.bands.size()) - 1);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::EndDisabled();
+
+            ImGui::SameLine(0.0f, S(6));
+            if (ImGui::Button(L("归零", "Flat"), ImVec2(S(56), ctrlH))) {
+                editorEq_.preampDb = 0.0f;
+                for (auto& band : editorEq_.bands) band.gainDb = 0.0f;
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+        } else {
+            // Preamp selected
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(th.accent, "%s", L("全局前置增益 (Preamp):", "Global Preamp:"));
+            ImGui::SameLine(0.0f, S(8));
+            if (ImGui::Button("-0.1##PreMinus", ImVec2(S(46), ctrlH))) {
+                editorEq_.preampDb = std::clamp(std::round((editorEq_.preampDb - 0.1f) * 10.0f) / 10.0f, -15.0f, 15.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::SameLine(0.0f, S(4));
+            ImGui::SetNextItemWidth(S(74));
+            if (ImGui::InputFloat("##PreDbIn", &editorEq_.preampDb, 0.0f, 0.0f, "%+.1f")) {
+                editorEq_.preampDb = std::clamp(std::round(editorEq_.preampDb * 10.0f) / 10.0f, -15.0f, 15.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::SameLine(0.0f, S(4));
+            if (ImGui::Button("+0.1##PrePlus", ImVec2(S(46), ctrlH))) {
+                editorEq_.preampDb = std::clamp(std::round((editorEq_.preampDb + 0.1f) * 10.0f) / 10.0f, -15.0f, 15.0f);
+                editorDirty_ = true; editorPreviewPending_ = true;
+            }
+            ImGui::SameLine(0.0f, S(16));
+            ImGui::TextColored(th.textSecondary, "%s", L("提示：滚轮悬停推子精确 ±0.1 dB，按住 Shift 拖动可超精细微调",
+                                                         "Tip: Hover fader + Wheel = ±0.1 dB, Shift+Drag for fine control"));
         }
     }
     ImGui::EndChild();
-
-    ImGui::EndChild();
+    ImGui::PopStyleVar();
 }
 
-void TrayApp::drawRightMicPane(float paneWidth, float paneHeight) {
+void TrayApp::drawMicStudioPage(float width, float height) {
     const bool en = (config_.language == AppLang::EnUS);
     ThemePalette th = getTheme(config_.darkTheme);
     auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
 
-    ImGui::BeginChild("##RightMicPane", ImVec2(paneWidth, paneHeight), ImGuiChildFlags_Border);
+    ImGui::TextColored(th.textPrimary, "%s", L("麦克风实时处理工作室 (WASAPI 48 kHz)", "Microphone Studio Engine (WASAPI 48 kHz)"));
+    ImGui::Dummy(ImVec2(1, S(2)));
 
-    // ================= Card 1: Mic Routing & Real-Time Waveform =================
-    ImGui::TextColored(th.textPrimary, "%s", L("麦克风处理引擎", "Microphone Studio Engine"));
-    ImGui::SameLine();
-    float startBtnW = 112.0f;
-    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - startBtnW - 14.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, router_.isRunning() ? th.accentDanger : th.accentGreen);
-    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-    if (ImGui::Button(router_.isRunning() ? L("停止引擎", "Stop Mic") : L("启动引擎", "Start Mic"), ImVec2(startBtnW, 24.0f))) {
-        toggleMicEngine(!router_.isRunning());
-    }
-    ImGui::PopStyleColor(2);
+    // 1. TOP CARD: Devices, Monitor Sidetone & Live Waveform + LED Meter
+    const float topCardH = S(168);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(12)));
+    ImGui::BeginChild("##MicTopCard", ImVec2(width, topCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        const float innerW = ImGui::GetContentRegionAvail().x;
+        const float lblW = S(76);
+        const float rightBtnW = S(126);
 
-    // Input Mic + Channel Mode
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textSecondary, "%s", L("输入麦:", "Mic In:"));
-    ImGui::SameLine(0.0f, 6.0f);
-    std::string curInName = L("(未选择)", "(None)");
-    for (const auto& d : captureDevices_) {
-        if (d.id == config_.captureDeviceId) { curInName = ConfigStore::wideToUtf8(d.name); break; }
-    }
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 102.0f);
-    if (ImGui::BeginCombo("##MicInCmb", curInName.c_str())) {
+        // Row 1: Input Mic + Channel + Start/Stop Engine
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textSecondary, "%s", L("输入麦克风", "Input Mic"));
+        ImGui::SameLine(lblW);
+
+        std::string curCapName = L("(未选择)", "(None)");
         for (const auto& d : captureDevices_) {
-            std::string u = ConfigStore::wideToUtf8(d.name);
-            if (ImGui::Selectable(u.c_str(), d.id == config_.captureDeviceId)) {
-                config_.captureDeviceId = d.id;
-                saveConfig();
-                if (router_.isRunning()) toggleMicEngine(true);
-            }
+            if (d.id == config_.captureDeviceId) { curCapName = ConfigStore::wideToUtf8(d.name); break; }
         }
-        ImGui::EndCombo();
-    }
-    ImGui::SameLine(0.0f, 6.0f);
-    const char* chModes[3] = {L("混合L+R", "Mix L+R"), L("左声道Ch1", "Left Ch1"), L("右声道Ch2", "Right Ch2")};
-    int chIdx = static_cast<int>(config_.inputChannelMode);
-    ImGui::SetNextItemWidth(96.0f);
-    if (ImGui::Combo("##ChModeCmb", &chIdx, chModes, 3)) {
-        config_.inputChannelMode = static_cast<InputChannelMode>(chIdx);
-        pushDspParams();
-        saveConfig();
-    }
-
-    // Virtual Output + Reload + Sound CPL
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textSecondary, "%s", L("虚拟出:", "Virtual:"));
-    ImGui::SameLine(0.0f, 6.0f);
-    std::string curOutName = L("(无 / 仅监听测试)", "(None / Monitor Only)");
-    for (const auto& d : virtualRenderDevices_) {
-        if (d.id == config_.renderDeviceId) { curOutName = ConfigStore::wideToUtf8(d.name); break; }
-    }
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 122.0f);
-    if (ImGui::BeginCombo("##VirtualOutCmb", curOutName.c_str())) {
-        if (ImGui::Selectable(L("(无 / 仅监听测试)", "(None / Monitor Only)"), config_.renderDeviceId.empty())) {
-            config_.renderDeviceId.clear();
-            saveConfig();
-            if (router_.isRunning()) {
-                if (!config_.monitorEnabled) toggleMicEngine(false);
-                else toggleMicEngine(true);
-            }
-        }
-        for (const auto& d : virtualRenderDevices_) {
-            std::string u = ConfigStore::wideToUtf8(d.name);
-            if (ImGui::Selectable(u.c_str(), d.id == config_.renderDeviceId)) {
-                config_.renderDeviceId = d.id;
-                saveConfig();
-                if (router_.isRunning()) toggleMicEngine(true);
-            }
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::Button(L("刷新##aud", "Ref##aud"))) refreshAudioDevices();
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::Button(L("声音面板", "Sound"))) {
-        ShellExecuteW(hwnd_, L"open", L"control.exe", L"mmsys.cpl sounds", nullptr, SW_SHOWNORMAL);
-    }
-
-    // Monitor (Instant Sidetone) Capsule Toggle + Headphone Selector
-    bool mon = config_.monitorEnabled;
-    if (drawToggleSwitch("##MonitorToggle", &mon, th.accentGreen, th)) {
-        config_.monitorEnabled = mon;
-        saveConfig();
-        if (mon) {
-            if (!router_.isRunning()) toggleMicEngine(true);
-            else router_.updateMonitor(true, config_.monitorDeviceId);
-        } else if (router_.isRunning()) {
-            if (config_.renderDeviceId.empty()) toggleMicEngine(false);
-            else router_.updateMonitor(false, config_.monitorDeviceId);
-        }
-    }
-    ImGui::SameLine(0.0f, 6.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textPrimary, "%s", L("监听耳返:", "Monitor:"));
-    ImGui::SameLine(0.0f, 6.0f);
-    std::string curMonName = L("(默认耳机)", "(Default)");
-    for (const auto& d : renderDevices_) {
-        if (d.id == config_.monitorDeviceId) { curMonName = ConfigStore::wideToUtf8(d.name); break; }
-    }
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-    if (ImGui::BeginCombo("##MonitorDevCmb", curMonName.c_str())) {
-        for (const auto& d : renderDevices_) {
-            std::string u = ConfigStore::wideToUtf8(d.name);
-            if (ImGui::Selectable(u.c_str(), d.id == config_.monitorDeviceId)) {
-                config_.monitorDeviceId = d.id;
-                saveConfig();
-                if (router_.isRunning() && config_.monitorEnabled) {
-                    router_.updateMonitor(true, config_.monitorDeviceId);
+        const float chW = S(120);
+        const float micComboW = std::max(S(160), innerW - lblW - chW - rightBtnW - S(20));
+        ImGui::SetNextItemWidth(micComboW);
+        if (ImGui::BeginCombo("##CapCmb", curCapName.c_str())) {
+            for (const auto& d : captureDevices_) {
+                std::string u = ConfigStore::wideToUtf8(d.name);
+                if (ImGui::Selectable(u.c_str(), d.id == config_.captureDeviceId)) {
+                    config_.captureDeviceId = d.id;
+                    saveConfig();
+                    if (router_.isRunning()) { toggleMicEngine(false); toggleMicEngine(true); }
                 }
             }
+            ImGui::EndCombo();
         }
-        ImGui::EndCombo();
-    }
 
-    // SteelSeries ClearCast-style Live Waveform + NVIDIA Broadcast Segmented LED Bar
-    {
-        const float w = ImGui::GetContentRegionAvail().x;
-        const float h = 38.0f;
-        ImVec2 p = ImGui::GetCursorScreenPos();
+        ImGui::SameLine(0.0f, S(8));
+        const char* chItems[3] = {L("混合 L+R", "Mix L+R"), L("声道1(左)", "Ch 1 (L)"), L("声道2(右)", "Ch 2 (R)")};
+        int chIdx = static_cast<int>(config_.inputChannelMode);
+        ImGui::SetNextItemWidth(chW);
+        if (ImGui::Combo("##ChCmb", &chIdx, chItems, 3)) {
+            config_.inputChannelMode = static_cast<InputChannelMode>(chIdx);
+            saveConfig();
+            if (router_.isRunning()) { toggleMicEngine(false); toggleMicEngine(true); }
+        }
+
+        ImGui::SameLine(0.0f, S(10));
+        bool running = router_.isRunning();
+        if (drawSolidButton(running ? L("停止引擎", "Stop Engine") : L("启动引擎", "Start Engine"),
+                            ImVec2(rightBtnW, S(30)),
+                            running ? th.accentDanger : th.accentGreen,
+                            running ? th.accentDangerHover : th.accentGreenHover,
+                            running ? th.accentDangerActive : th.accentGreenActive)) {
+            toggleMicEngine(!running);
+        }
+
+        // Row 2: Virtual Output + Refresh + Sound Panel
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textSecondary, "%s", L("虚拟输出", "Virtual Out"));
+        ImGui::SameLine(lblW);
+
+        std::string curVirtName = L("(无 / 仅监听测试)", "(None / Monitor Only)");
+        for (const auto& d : virtualRenderDevices_) {
+            if (d.id == config_.renderDeviceId) { curVirtName = ConfigStore::wideToUtf8(d.name); break; }
+        }
+        const float bRefW = S(68), bSndW = S(90);
+        ImGui::SetNextItemWidth(std::max(S(160), innerW - lblW - bRefW - bSndW - S(16)));
+        if (ImGui::BeginCombo("##VirtCmb", curVirtName.c_str())) {
+            if (ImGui::Selectable(L("(无 / 仅监听测试)", "(None / Monitor Only)"), config_.renderDeviceId.empty())) {
+                config_.renderDeviceId.clear();
+                saveConfig();
+                if (router_.isRunning()) { toggleMicEngine(false); if (config_.monitorEnabled) toggleMicEngine(true); }
+            }
+            for (const auto& d : virtualRenderDevices_) {
+                std::string u = ConfigStore::wideToUtf8(d.name);
+                if (ImGui::Selectable(u.c_str(), d.id == config_.renderDeviceId)) {
+                    config_.renderDeviceId = d.id;
+                    saveConfig();
+                    if (router_.isRunning()) { toggleMicEngine(false); toggleMicEngine(true); }
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(0.0f, S(8));
+        if (ImGui::Button(L("刷新", "Refresh"), ImVec2(bRefW, S(30)))) refreshAudioDevices();
+        ImGui::SameLine(0.0f, S(8));
+        if (ImGui::Button(L("声音面板", "Sound Cpl"), ImVec2(bSndW, S(30)))) {
+            ShellExecuteW(hwnd_, L"open", L"control.exe", L"mmsys.cpl,,0", nullptr, SW_SHOW);
+        }
+
+        // Row 3: Sidetone Monitor + Live Waveform + 18-Segment LED Meter
+        bool mon = config_.monitorEnabled;
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + S(4));
+        if (drawToggleSwitch("##MonToggle", &mon, th.accent, th, uiScale_)) {
+            config_.monitorEnabled = mon;
+            saveConfig();
+            if (mon) {
+                if (!router_.isRunning()) toggleMicEngine(true);
+                else router_.updateMonitor(true, config_.monitorDeviceId);
+            } else if (router_.isRunning()) {
+                if (config_.renderDeviceId.empty()) toggleMicEngine(false);
+                else router_.updateMonitor(false, config_.monitorDeviceId);
+            }
+        }
+        ImGui::SameLine(0.0f, S(8));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textPrimary, "%s", L("监听耳返", "Sidetone"));
+        ImGui::SameLine(0.0f, S(8));
+        std::string curMonName = L("(默认耳机)", "(Default Output)");
+        for (const auto& d : renderDevices_) {
+            if (d.id == config_.monitorDeviceId) { curMonName = ConfigStore::wideToUtf8(d.name); break; }
+        }
+        ImGui::SetNextItemWidth(S(240));
+        if (ImGui::BeginCombo("##MonDevCmb", curMonName.c_str())) {
+            for (const auto& d : renderDevices_) {
+                std::string u = ConfigStore::wideToUtf8(d.name);
+                if (ImGui::Selectable(u.c_str(), d.id == config_.monitorDeviceId)) {
+                    config_.monitorDeviceId = d.id;
+                    saveConfig();
+                    if (router_.isRunning() && config_.monitorEnabled) router_.updateMonitor(true, config_.monitorDeviceId);
+                }
+            }
+            ImGui::EndCombo();
+        }
+
+        // Right side of Row 3: Compact ClearCast Live Waveform + 18-Segment LED Bar
+        ImGui::SameLine(0.0f, S(12));
+        const float meterW = std::max(S(160), ImGui::GetContentRegionAvail().x);
+        const float meterH = S(30);
+        ImVec2 mp = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
-        ImGui::Dummy(ImVec2(w, h));
+        dl->AddRectFilled(mp, ImVec2(mp.x + meterW, mp.y + meterH), ImGui::GetColorU32(th.graphBg), S(7));
+        dl->AddRect(mp, ImVec2(mp.x + meterW, mp.y + meterH), ImGui::GetColorU32(th.cardBorder), S(7));
 
-        dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(th.graphBg), 6.0f);
-        dl->AddRect(p, ImVec2(p.x + w, p.y + h), ImGui::GetColorU32(th.cardBorder), 6.0f);
-
-        const auto& tel = router_.dsp().telemetry();
-        float peak = router_.isRunning() ? tel.outputPeak.load(std::memory_order_relaxed) : 0.0f;
-        int vadPct = router_.isRunning() ? static_cast<int>(std::round(tel.vadProb.load(std::memory_order_relaxed) * 100.0f)) : 0;
-        bool gateOpen = router_.isRunning() && tel.gateOpen.load(std::memory_order_relaxed);
-
-        // Left half: live glowing ClearCast waveform
-        const float waveW = w * 0.48f;
-        ImVec2 wavePts[DspTelemetry::kScopeSize];
+        const DspTelemetry& tel = router_.dsp().telemetry();
+        float waveW = meterW * 0.44f;
+        ImVec2 wPts[64];
+        float midY = mp.y + meterH * 0.5f;
         int wIdx = tel.scopeWriteIdx.load(std::memory_order_relaxed);
-        float midY = p.y + h * 0.5f;
-        for (int i = 0; i < DspTelemetry::kScopeSize; ++i) {
-            int idx = (wIdx + i) % DspTelemetry::kScopeSize;
-            float s = router_.isRunning() ? tel.scopeSamples[idx].load(std::memory_order_relaxed) : 0.0f;
-            float px = p.x + 8.0f + (static_cast<float>(i) / static_cast<float>(DspTelemetry::kScopeSize - 1)) * (waveW - 14.0f);
-            float py = midY - std::clamp(s * 1.4f, -0.9f, 0.9f) * (h * 0.40f);
-            wavePts[i] = ImVec2(px, py);
+        for (int i = 0; i < 64; ++i) {
+            float tx = static_cast<float>(i) / 63.0f;
+            float raw = tel.scopeSamples[(wIdx + i) % 64].load(std::memory_order_relaxed);
+            float s = running ? std::clamp(raw * 2.4f, -1.0f, 1.0f) : 0.0f;
+            wPts[i] = ImVec2(mp.x + S(8) + tx * (waveW - S(12)), midY - s * (meterH * 0.36f));
         }
-        dl->AddPolyline(wavePts, DspTelemetry::kScopeSize, ImGui::GetColorU32(th.accent), ImDrawFlags_None, 1.8f);
+        dl->AddPolyline(wPts, 64, ImGui::GetColorU32(running ? th.accent : th.textSecondary), ImDrawFlags_None, 1.8f);
 
-        // Right half top: 18-segment NVIDIA Broadcast LED level bar
-        const float ledL = p.x + waveW + 8.0f;
-        const float ledW = w - waveW - 16.0f;
-        float dbNorm = (peak > 1e-4f) ? std::clamp((20.0f * std::log10(peak) + 56.0f) / 56.0f, 0.0f, 1.0f) : 0.0f;
-        constexpr int kSegs = 18;
-        int lit = static_cast<int>(std::round(dbNorm * kSegs));
-        float segW = (ledW - (kSegs - 1) * 2.0f) / kSegs;
-        for (int s = 0; s < kSegs; ++s) {
-            float sx = ledL + s * (segW + 2.0f);
+        // 18-Segment LED Meter + VAD text
+        const int segs = 18;
+        float ledX0 = mp.x + waveW + S(8);
+        float ledTotalW = meterW - waveW - S(16);
+        float segGap = S(2.0f);
+        float segW = std::max(2.0f, (ledTotalW - segGap * (segs - 1)) / segs);
+        float level = running ? std::clamp(tel.outputPeak.load(std::memory_order_relaxed) * 1.45f, 0.0f, 1.0f) : 0.0f;
+        int lit = static_cast<int>(std::round(level * segs));
+        for (int s = 0; s < segs; ++s) {
+            float sx = ledX0 + s * (segW + segGap);
             ImU32 scol = ImGui::GetColorU32(th.graphGrid);
             if (s < lit) {
-                if (s >= 15) scol = ImGui::GetColorU32(th.accentDanger);
-                else if (s >= 11) scol = ImGui::GetColorU32(th.accentGame);
-                else scol = ImGui::GetColorU32(th.accentGreen);
+                scol = (s < 12) ? ImGui::GetColorU32(th.accentGreen)
+                                : ((s < 15) ? ImGui::GetColorU32(th.accentOrange) : ImGui::GetColorU32(th.accentDanger));
             }
-            dl->AddRectFilled(ImVec2(sx, p.y + 6.0f), ImVec2(sx + segW, p.y + 15.0f), scol, 2.0f);
+            dl->AddRectFilled(ImVec2(sx, mp.y + S(6)), ImVec2(sx + segW, mp.y + S(14)), scol, S(2));
         }
 
-        // Right half bottom: crisp VAD + Gate status text
-        char vadBuf[64];
-        if (!router_.isRunning()) {
-            std::snprintf(vadBuf, sizeof(vadBuf), "%s", L("已停止 · 勾选「监听耳返」立即试听", "Stopped · Toggle Monitor to test"));
+        const bool gateIsOpen = tel.gateOpen.load(std::memory_order_relaxed);
+        char statusBuf[64];
+        if (!running) {
+            std::snprintf(statusBuf, sizeof(statusBuf), "%s", L("待机中", "Idle"));
         } else {
-            std::snprintf(vadBuf, sizeof(vadBuf), L("人声(VAD) %d%% · %s", "Voice VAD %d%% · %s"),
-                          vadPct, gateOpen ? L("收音中", "Open") : L("屏蔽噪音", "Muted"));
+            int vadPct = static_cast<int>(std::round(tel.vadProb.load(std::memory_order_relaxed) * 100.0f));
+            std::snprintf(statusBuf, sizeof(statusBuf), "VAD %d%% · %s",
+                          vadPct, gateIsOpen ? L("收音中", "Voice") : L("静音门控", "Gated"));
         }
-        dl->AddText(ImVec2(ledL, p.y + 19.0f), ImGui::GetColorU32(gateOpen ? th.accentGreen : th.textSecondary), vadBuf);
-    }
+        dl->AddText(ImVec2(ledX0, mp.y + S(15)),
+                    ImGui::GetColorU32(running && gateIsOpen ? th.accentGreen : th.textSecondary), statusBuf);
 
-    ImGui::Separator();
-
-    // ================= Card 2: AI Denoise + Room De-Reverb + Calibration Wizard =================
-    bool aiOn = config_.aiDenoiseEnabled;
-    if (drawToggleSwitch("##AiToggle", &aiOn, th.accentGreen, th)) {
-        config_.aiDenoiseEnabled = aiOn;
-        pushDspParams();
-        saveConfig();
+        ImGui::Dummy(ImVec2(meterW, meterH));
     }
-    ImGui::SameLine(0.0f, 6.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textPrimary, "%s", L("AI 降噪", "AI Denoise"));
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
 
-    ImGui::SameLine(0.0f, 8.0f);
-    const char* engItems[2] = {
-        DeepFilterLoader::isDllAvailable() ? L("DeepFilterNet3 (48kHz)", "DeepFilterNet3 (48kHz)")
-                                           : L("DeepFilterNet3 (缺少DLL)", "DeepFilterNet3 (No DLL)"),
-        L("RNNoise (极简 3MB)", "RNNoise (3MB Lite)")
-    };
-    int engIdx = static_cast<int>(config_.aiEngine);
-    ImGui::SetNextItemWidth(164.0f);
-    if (ImGui::Combo("##AiEngCmb", &engIdx, engItems, 2)) {
-        config_.aiEngine = static_cast<AiDenoiseEngine>(engIdx);
-        pushDspParams();
-        saveConfig();
-    }
-    ImGui::SameLine(0.0f, 6.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.20f));
-    if (ImGui::Button(L("校准向导...", "Calibrate..."), ImVec2(ImGui::GetContentRegionAvail().x, 0.0f))) {
-        // Start temp capture if stopped, then open clean 2-step ImGui wizard modal
-        calibTempCapture_ = false;
-        if (!router_.isRunning()) {
-            std::wstring err;
-            if (!router_.start(config_.captureDeviceId, L"", false, L"",
-                               config_.inputChannelMode, en, err, true)) {
-                noticePopupText_ = ConfigStore::wideToUtf8(err);
-                openNoticeModal_ = true;
-            } else {
-                calibTempCapture_ = true;
-            }
-        }
-        if (router_.isRunning()) {
-            calibKeyHits_ = 0;
-            calibNeedMoreVoice_ = false;
-            calibUiPhase_ = CalibPhase::KeyboardStep;
-            router_.dsp().params().calibStartRequested.store(true, std::memory_order_relaxed);
-            ImmAssociateContext(hwnd_, nullptr); // Disable IME during Step 1 keyboard test!
-            openCalibModal_ = true;
-        }
-    }
-    ImGui::PopStyleColor();
+    ImGui::Dummy(ImVec2(1, S(4)));
 
-    // 2x2 compact clean sliders: AI Strength, Keyboard Gate, Input Gain, Room De-Reverb
-    const float halfSld = (ImGui::GetContentRegionAvail().x - 10.0f) * 0.5f;
-    ImGui::SetNextItemWidth(halfSld);
-    int aiPct = static_cast<int>(std::round(config_.aiDenoiseStrength * 100.0f));
-    if (ImGui::SliderInt("##AiStr", &aiPct, 0, 100, L("AI降噪 %d%%", "AI Level %d%%"))) {
-        config_.aiDenoiseStrength = aiPct / 100.0f;
-        pushDspParams(); saveConfig();
-    }
-    ImGui::SameLine(0.0f, 10.0f);
-    ImGui::SetNextItemWidth(halfSld);
-    int vadPctCfg = static_cast<int>(std::round(config_.vadGateThreshold * 100.0f));
-    if (ImGui::SliderInt("##VadGate", &vadPctCfg, 0, 95, L("键盘过滤 %d%%", "Key Gate %d%%"))) {
-        config_.vadGateThreshold = vadPctCfg / 100.0f;
-        pushDspParams(); saveConfig();
-    }
+    // 2. BOTTOM SPLIT: Left = AI Denoise & De-Reverb, Right = Studio Voice FX & Fun FX
+    const float cardGap = S(12);
+    const float leftCardW = std::floor((width - cardGap) * 0.48f);
+    const float rightCardW = width - cardGap - leftCardW;
+    const float bottomCardH = std::max(S(310), height - ImGui::GetCursorPosY());
 
-    ImGui::SetNextItemWidth(halfSld);
-    int gainInt = static_cast<int>(std::round(config_.inputGainDb));
-    if (ImGui::SliderInt("##InGain", &gainInt, -12, 24, L("输入增益 %+d dB", "Input Gain %+d dB"))) {
-        config_.inputGainDb = static_cast<float>(gainInt);
-        pushDspParams(); saveConfig();
-    }
-    ImGui::SameLine(0.0f, 10.0f);
-    ImGui::SetNextItemWidth(halfSld);
-    int drPct = static_cast<int>(std::round(config_.dereverbAmount * 100.0f));
-    if (ImGui::SliderInt("##Dereverb", &drPct, 0, 100, L("房间去回声 %d%%", "De-Reverb %d%%"))) {
-        config_.dereverbAmount = drPct / 100.0f;
-        pushDspParams(); saveConfig();
-    }
-
-    ImGui::Separator();
-
-    // ================= Card 3: Unified Studio Voice Color 2D Pad + Warmth/DeEsser/Comp =================
-    bool fxOn = config_.voiceFxEnabled;
-    if (drawToggleSwitch("##FxToggle", &fxOn, th.accentGreen, th)) {
-        config_.voiceFxEnabled = fxOn;
-        pushDspParams(); saveConfig();
-    }
-    ImGui::SameLine(0.0f, 6.0f);
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textPrimary, "%s", L("专业人声美化", "Studio Voice FX"));
-
-    // 5 One-Click Scene Presets right on the header row
-    ImGui::SameLine(0.0f, 8.0f);
-    if (ImGui::SmallButton(L("原声", "Dry")))     applyVoicePreset( 0.00f, -0.50f, 0.00f, 0.00f, 0.00f);
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::SmallButton(L("磁性电台", "Radio"))) applyVoicePreset(-0.45f, -0.35f, 0.55f, 0.45f, 0.50f);
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::SmallButton(L("唱见棚感", "Vocal"))) applyVoicePreset(-0.10f,  0.55f, 0.35f, 0.55f, 0.55f);
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::SmallButton(L("清晰报点", "Comms"))) applyVoicePreset( 0.35f, -0.50f, 0.15f, 0.40f, 0.45f);
-    ImGui::SameLine(0.0f, 4.0f);
-    if (ImGui::SmallButton(L("温柔陪聊", "Soft")))  applyVoicePreset(-0.25f,  0.18f, 0.45f, 0.50f, 0.35f);
-
-    // Left: Visually Unified 2D Voice Color Pad (matches Dark/Light EQ Graph!)
+    // --- LEFT CARD: AI Denoise + De-Reverb + Calibration ---
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(12)));
+    ImGui::BeginChild("##MicAiCard", ImVec2(leftCardW, bottomCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     {
-        const float padW = 162.0f;
-        const float padH = 122.0f;
-        ImVec2 pp = ImGui::GetCursorScreenPos();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-
-        ImGui::InvisibleButton("##VoiceColorPad", ImVec2(padW, padH));
-        bool active = ImGui::IsItemActive();
-        bool hovered = ImGui::IsItemHovered();
-
-        if (active) {
-            ImVec2 m = ImGui::GetIO().MousePos;
-            const float mg = 12.0f;
-            float nx = std::clamp((m.x - (pp.x + mg)) / (padW - mg * 2.0f), 0.0f, 1.0f);
-            float ny = std::clamp((m.y - (pp.y + mg)) / (padH - mg * 2.0f), 0.0f, 1.0f);
-            config_.colorX = nx * 2.0f - 1.0f;
-            config_.colorY = 1.0f - ny * 2.0f;
-            pushDspParams();
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit()) saveConfig();
-        if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-            config_.colorX = 0.0f;
-            config_.colorY = 0.0f;
+        bool aiOn = config_.aiDenoiseEnabled;
+        if (drawToggleSwitch("##AiOn", &aiOn, th.accentGreen, th, uiScale_)) {
+            config_.aiDenoiseEnabled = aiOn;
             pushDspParams(); saveConfig();
         }
+        ImGui::SameLine(0.0f, S(8));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textPrimary, "%s", L("AI 智能降噪与去回声", "AI Denoise & Room De-Reverb"));
 
-        dl->AddRectFilled(pp, ImVec2(pp.x + padW, pp.y + padH), ImGui::GetColorU32(th.graphBg), 8.0f);
-        dl->AddRect(pp, ImVec2(pp.x + padW, pp.y + padH), ImGui::GetColorU32(th.cardBorder), 8.0f);
+        ImGui::Dummy(ImVec2(1, S(4)));
 
-        // Soft crosshair grid
-        dl->AddLine(ImVec2(pp.x + padW * 0.5f, pp.y + 18.0f), ImVec2(pp.x + padW * 0.5f, pp.y + padH - 18.0f), ImGui::GetColorU32(th.graphGrid), 1.0f);
-        dl->AddLine(ImVec2(pp.x + 12.0f, pp.y + padH * 0.5f), ImVec2(pp.x + padW - 12.0f, pp.y + padH * 0.5f), ImGui::GetColorU32(th.graphGrid), 1.0f);
-
-        const char* topLbl = L("空间环绕 FX", "Space / FX");
-        ImVec2 tSz = ImGui::CalcTextSize(topLbl);
-        dl->AddText(ImVec2(pp.x + (padW - tSz.x) * 0.5f, pp.y + 3.0f), ImGui::GetColorU32(th.textSecondary), topLbl);
-        dl->AddText(ImVec2(pp.x + 6.0f, pp.y + padH - 18.0f), ImGui::GetColorU32(th.textSecondary), L("浑厚 Lo", "Warm Lo"));
-        const char* rLbl = L("清亮 Hi", "Bright Hi");
-        ImVec2 rSz = ImGui::CalcTextSize(rLbl);
-        dl->AddText(ImVec2(pp.x + padW - rSz.x - 6.0f, pp.y + padH - 18.0f), ImGui::GetColorU32(th.textSecondary), rLbl);
-
-        // Glowing draggable Voice Color dot
-        const float mg = 14.0f;
-        float dx = pp.x + mg + (config_.colorX + 1.0f) * 0.5f * (padW - mg * 2.0f);
-        float dy = pp.y + mg + (1.0f - config_.colorY) * 0.5f * (padH - mg * 2.0f);
-        ImVec4 dotCol = config_.voiceFxEnabled ? th.accentGame : th.textSecondary;
-        if (config_.voiceFxEnabled) {
-            dl->AddCircleFilled(ImVec2(dx, dy), 13.0f, ImGui::GetColorU32(ImVec4(dotCol.x, dotCol.y, dotCol.z, 0.25f)));
-        }
-        dl->AddCircleFilled(ImVec2(dx, dy), 6.5f, ImGui::GetColorU32(dotCol));
-        dl->AddCircle(ImVec2(dx, dy), 6.5f, IM_COL32(255, 255, 255, 210), 0, 1.4f);
-        if (hovered) ImGui::SetTooltip("X: %.2f  Y: %.2f (%s)", config_.colorX, config_.colorY, L("双击复位", "Double-click reset"));
-    }
-
-    // Right of 2D Pad: Warmth / De-Esser / Compressor sliders
-    ImGui::SameLine(0.0f, 10.0f);
-    ImGui::BeginGroup();
-    const float fxSldW = ImGui::GetContentRegionAvail().x;
-    ImGui::SetNextItemWidth(fxSldW);
-    int wPct = static_cast<int>(std::round(config_.warmthAmount * 100.0f));
-    if (ImGui::SliderInt("##Warmth", &wPct, 0, 100, L("磁性暖声 %d%%", "Warmth %d%%"))) {
-        config_.warmthAmount = wPct / 100.0f;
-        pushDspParams(); saveConfig();
-    }
-    ImGui::SetNextItemWidth(fxSldW);
-    int dePct = static_cast<int>(std::round(config_.deEsserAmount * 100.0f));
-    if (ImGui::SliderInt("##DeEsser", &dePct, 0, 100, L("齿音消除 %d%%", "De-Esser %d%%"))) {
-        config_.deEsserAmount = dePct / 100.0f;
-        pushDspParams(); saveConfig();
-    }
-    ImGui::SetNextItemWidth(fxSldW);
-    int cpPct = static_cast<int>(std::round(config_.compAmount * 100.0f));
-    if (ImGui::SliderInt("##Comp", &cpPct, 0, 100, L("人声压缩 %d%%", "Comp %d%%"))) {
-        config_.compAmount = cpPct / 100.0f;
-        pushDspParams(); saveConfig();
-    }
-    ImGui::TextColored(th.textSecondary, L("坐标 X: %.2f  空间 Y: %.2f", "Tone X: %.2f  Space Y: %.2f"), config_.colorX, config_.colorY);
-    ImGui::EndGroup();
-
-    ImGui::Separator();
-
-    // ================= Fun Voice Effects & Auto-Start Footer =================
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textPrimary, "%s", L("趣味变声:", "Voice FX:"));
-    ImGui::SameLine(0.0f, 6.0f);
-    int funIdx = static_cast<int>(config_.funVoiceMode);
-    ImGui::SetNextItemWidth(175.0f);
-    if (ImGui::BeginCombo("##FunVoiceCmb", funModeName(funIdx, en))) {
-        for (int i = 0; i < 8; ++i) {
-            if (ImGui::Selectable(funModeName(i, en), funIdx == i)) {
-                config_.funVoiceMode = static_cast<FunVoiceMode>(i);
+        // AI Engine selector + 2-Step Calibration button
+        const bool dfAvail = DeepFilterLoader::isDllAvailable();
+        const char* engItems[2] = {
+            dfAvail ? "DeepFilterNet3 (48kHz)" : "DeepFilterNet3 (未下载)",
+            "RNNoise (极轻量 ~3MB)"
+        };
+        int engIdx = (config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 && dfAvail) ? 0 : 1;
+        const float calBtnW = S(124);
+        ImGui::SetNextItemWidth(std::max(S(120), ImGui::GetContentRegionAvail().x - calBtnW - S(8)));
+        if (ImGui::Combo("##AiEngCmb", &engIdx, engItems, 2)) {
+            if (engIdx == 0 && !dfAvail) {
+                noticePopupText_ = en ? "deep_filter_ladspa.dll not found next to Klara.exe."
+                                      : "未在 Klara.exe 同目录找到 deep_filter_ladspa.dll。";
+                openNoticeModal_ = true;
+            } else {
+                config_.aiEngine = (engIdx == 0) ? AiDenoiseEngine::DeepFilterNet3 : AiDenoiseEngine::Rnnoise;
                 pushDspParams(); saveConfig();
             }
         }
-        ImGui::EndCombo();
-    }
-    ImGui::SameLine(0.0f, 8.0f);
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-    int funPct = static_cast<int>(std::round(config_.funVoiceAmount * 100.0f));
-    if (ImGui::SliderInt("##FunAmt", &funPct, 10, 100, L("程度 %d%%", "Mix %d%%"))) {
-        config_.funVoiceAmount = funPct / 100.0f;
-        pushDspParams(); saveConfig();
-    }
+        ImGui::SameLine(0.0f, S(8));
+        if (drawSolidButton(L("两步校准向导", "Calibrate Mic"), ImVec2(calBtnW, S(30)),
+                            th.accent, th.accentHover, th.accentActive)) {
+            if (!router_.isRunning()) {
+                std::wstring err;
+                if (router_.start(config_.captureDeviceId, L"", false, L"", config_.inputChannelMode, en, err)) {
+                    calibTempCapture_ = true;
+                } else {
+                    noticePopupText_ = ConfigStore::wideToUtf8(err);
+                    openNoticeModal_ = true;
+                }
+            }
+            if (router_.isRunning()) {
+                openCalibModal_ = true;
+                calibUiPhase_ = CalibPhase::KeyboardStep;
+                calibKeyHits_ = 0;
+                calibNeedMoreVoice_ = false;
+                router_.dsp().params().calibCancelRequested.store(false);
+                router_.dsp().params().calibFinishVoiceRequested.store(false);
+                router_.dsp().params().calibStartRequested.store(true);
+                ImmAssociateContext(hwnd_, nullptr);
+            }
+        }
 
-    ImGui::Spacing();
-    if (ImGui::Checkbox(L("开机自动启动并隐藏至右下角托盘", "Run at Windows startup (minimized to tray)"), &autoRunEnabled_)) {
-        ConfigStore::setAutoRunEnabled(autoRunEnabled_);
-        config_.startMinimized = autoRunEnabled_;
-        saveConfig();
-    }
+        ImGui::Dummy(ImVec2(1, S(8)));
 
+        // 4 Spacious, Easy-to-Read Sliders with crisp left labels + right value text
+        auto drawLabeledSliderInt = [&](const char* title, const char* id, int* val, int minV, int maxV, const char* fmt) -> bool {
+            ImGui::TextColored(th.textSecondary, "%s", title);
+            ImGui::SameLine();
+            char vbuf[32];
+            std::snprintf(vbuf, sizeof(vbuf), fmt, *val);
+            float tw = ImGui::CalcTextSize(vbuf).x;
+            ImGui::SetCursorPosX(ImGui::GetWindowWidth() - tw - S(14));
+            ImGui::TextColored(th.textPrimary, "%s", vbuf);
+            ImGui::SetNextItemWidth(-1.0f);
+            bool ch = ImGui::SliderInt(id, val, minV, maxV, "");
+            ImGui::Dummy(ImVec2(1, S(3)));
+            return ch;
+        };
+
+        int aiPct = static_cast<int>(std::round(config_.aiDenoiseStrength * 100.0f));
+        if (drawLabeledSliderInt(L("AI 降噪强度", "AI Denoise Strength"), "##SlAi", &aiPct, 0, 100, "%d%%")) {
+            config_.aiDenoiseStrength = aiPct / 100.0f; pushDspParams(); saveConfig();
+        }
+        int vadPct = static_cast<int>(std::round(config_.vadGateThreshold * 100.0f));
+        if (drawLabeledSliderInt(L("键盘过滤门控 (防打字声)", "Keyboard Gate (Hysteresis)"), "##SlVad", &vadPct, 0, 95, "%d%%")) {
+            config_.vadGateThreshold = vadPct / 100.0f; pushDspParams(); saveConfig();
+        }
+        int drPct = static_cast<int>(std::round(config_.dereverbAmount * 100.0f));
+        if (drawLabeledSliderInt(L("房间去回声 (De-Reverb)", "Room Echo Removal"), "##SlDr", &drPct, 0, 100, "%d%%")) {
+            config_.dereverbAmount = drPct / 100.0f; pushDspParams(); saveConfig();
+        }
+        int gainDb = static_cast<int>(std::round(config_.inputGainDb));
+        if (drawLabeledSliderInt(L("麦克风输入增益", "Mic Input Gain"), "##SlGain", &gainDb, -12, 24, "%+d dB")) {
+            config_.inputGainDb = static_cast<float>(gainDb); pushDspParams(); saveConfig();
+        }
+    }
     ImGui::EndChild();
+    ImGui::PopStyleVar();
+
+    ImGui::SameLine(0.0f, cardGap);
+
+    // --- RIGHT CARD: Studio Voice FX (2D Pad + Presets + Polish) & Fun FX ---
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(12)));
+    ImGui::BeginChild("##MicFxCard", ImVec2(rightCardW, bottomCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        bool fxOn = config_.voiceFxEnabled;
+        if (drawToggleSwitch("##FxOn", &fxOn, th.accentGreen, th, uiScale_)) {
+            config_.voiceFxEnabled = fxOn; pushDspParams(); saveConfig();
+        }
+        ImGui::SameLine(0.0f, S(8));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textPrimary, "%s", L("专业人声美化 (Voice Studio)", "Studio Voice FX"));
+
+        ImGui::Dummy(ImVec2(1, S(4)));
+
+        // 5 Clean Evenly-Spaced Voice Preset Pills
+        const struct { const char* zh; const char* en; float x, y, w, d, c; } presets[5] = {
+            {"原声",     "Flat",   0.00f, -0.50f, 0.00f, 0.00f, 0.00f},
+            {"磁性电台", "Radio", -0.35f, -0.55f, 0.45f, 0.45f, 0.55f},
+            {"唱见棚感", "Singer", 0.25f,  0.42f, 0.25f, 0.40f, 0.45f},
+            {"清晰报点", "Comms",  0.35f, -0.50f, 0.15f, 0.40f, 0.45f},
+            {"温柔陪聊", "Warm",  -0.15f,  0.22f, 0.35f, 0.50f, 0.35f}
+        };
+        const float pGap = S(6);
+        const float pBtnW = std::floor((ImGui::GetContentRegionAvail().x - pGap * 4.0f) * 0.20f);
+        for (int i = 0; i < 5; ++i) {
+            if (i > 0) ImGui::SameLine(0.0f, pGap);
+            if (ImGui::Button(L(presets[i].zh, presets[i].en), ImVec2(pBtnW, S(28)))) {
+                applyVoicePreset(presets[i].x, presets[i].y, presets[i].w, presets[i].d, presets[i].c);
+            }
+        }
+
+        ImGui::Dummy(ImVec2(1, S(6)));
+
+        // 2D Voice Color Pad (Left) + 3 Studio Sliders (Right)
+        const float padW = S(156);
+        const float padH = S(146);
+        ImVec2 padPos = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##Voice2DPad", ImVec2(padW, padH));
+        bool padActive = ImGui::IsItemActive();
+        bool padHov = ImGui::IsItemHovered();
+        if (padActive) {
+            ImVec2 mp = ImGui::GetIO().MousePos;
+            config_.colorX = std::clamp(((mp.x - padPos.x) / padW) * 2.0f - 1.0f, -1.0f, 1.0f);
+            config_.colorY = std::clamp(1.0f - ((mp.y - padPos.y) / padH) * 2.0f, -1.0f, 1.0f);
+            config_.voiceFxEnabled = true;
+            pushDspParams();
+        }
+        if (ImGui::IsItemDeactivatedAfterEdit()) saveConfig();
+        if (padHov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            config_.colorX = 0.0f; config_.colorY = -0.5f;
+            pushDspParams(); saveConfig();
+        }
+
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(padPos, ImVec2(padPos.x + padW, padPos.y + padH), ImGui::GetColorU32(th.graphBg), S(8));
+        dl->AddRect(padPos, ImVec2(padPos.x + padW, padPos.y + padH), ImGui::GetColorU32(th.cardBorder), S(8));
+        float cx = std::floor(padPos.x + padW * 0.5f) + 0.5f;
+        float cy = std::floor(padPos.y + padH * 0.5f) + 0.5f;
+        dl->AddLine(ImVec2(padPos.x + S(10), cy), ImVec2(padPos.x + padW - S(10), cy), ImGui::GetColorU32(th.graphGrid), 1.0f);
+        dl->AddLine(ImVec2(cx, padPos.y + S(20)), ImVec2(cx, padPos.y + padH - S(20)), ImGui::GetColorU32(th.graphGrid), 1.0f);
+
+        const char* topLbl = L("空间环绕 FX", "Space FX");
+        ImVec2 topSz = ImGui::CalcTextSize(topLbl);
+        dl->AddText(ImVec2(cx - topSz.x * 0.5f, padPos.y + S(4)), ImGui::GetColorU32(th.textSecondary), topLbl);
+        dl->AddText(ImVec2(padPos.x + S(6), padPos.y + padH - S(18)), ImGui::GetColorU32(th.textSecondary), L("浑厚 Lo", "Warm"));
+        const char* hiLbl = L("清亮 Hi", "Bright");
+        dl->AddText(ImVec2(padPos.x + padW - ImGui::CalcTextSize(hiLbl).x - S(6), padPos.y + padH - S(18)),
+                    ImGui::GetColorU32(th.textSecondary), hiLbl);
+
+        float dotX = padPos.x + (config_.colorX + 1.0f) * 0.5f * (padW - S(22)) + S(11);
+        float dotY = padPos.y + (1.0f - (config_.colorY + 1.0f) * 0.5f) * (padH - S(28)) + S(14);
+        ImVec4 dotCol = config_.voiceFxEnabled ? th.accentOrange : th.textSecondary;
+        dl->AddCircleFilled(ImVec2(dotX, dotY), S(11.0f), ImGui::GetColorU32(ImVec4(dotCol.x, dotCol.y, dotCol.z, 0.25f)), 24);
+        dl->AddCircleFilled(ImVec2(dotX, dotY), S(6.0f), ImGui::GetColorU32(dotCol), 20);
+        dl->AddCircle(ImVec2(dotX, dotY), S(6.0f), IM_COL32(255, 255, 255, 230), 20, 1.5f);
+
+        // Right column beside 2D pad: 3 studio polish sliders
+        ImGui::SameLine(0.0f, S(12));
+        ImGui::BeginGroup();
+        const float slW = std::max(S(110), ImGui::GetContentRegionAvail().x);
+        auto drawSmallSlider = [&](const char* title, const char* id, int* v) -> bool {
+            ImGui::TextColored(th.textSecondary, "%s  %d%%", title, *v);
+            ImGui::SetNextItemWidth(slW);
+            bool ch = ImGui::SliderInt(id, v, 0, 100, "");
+            ImGui::Dummy(ImVec2(1, S(2)));
+            return ch;
+        };
+        int wPct = static_cast<int>(std::round(config_.warmthAmount * 100.0f));
+        if (drawSmallSlider(L("磁性暖声", "Warmth"), "##SlWarm", &wPct)) {
+            config_.warmthAmount = wPct / 100.0f; pushDspParams(); saveConfig();
+        }
+        int dPct = static_cast<int>(std::round(config_.deEsserAmount * 100.0f));
+        if (drawSmallSlider(L("齿音消除", "De-Esser"), "##SlDeEss", &dPct)) {
+            config_.deEsserAmount = dPct / 100.0f; pushDspParams(); saveConfig();
+        }
+        int cPct = static_cast<int>(std::round(config_.compAmount * 100.0f));
+        if (drawSmallSlider(L("人声压缩", "Compressor"), "##SlComp", &cPct)) {
+            config_.compAmount = cPct / 100.0f; pushDspParams(); saveConfig();
+        }
+        ImGui::EndGroup();
+
+        ImGui::Dummy(ImVec2(1, S(6)));
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(1, S(6)));
+
+        // Fun Voice Effects row
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textSecondary, "%s", L("趣味变声", "Fun Voice"));
+        ImGui::SameLine(0.0f, S(8));
+        int funIdx = static_cast<int>(config_.funVoiceMode);
+        ImGui::SetNextItemWidth(S(182));
+        if (ImGui::BeginCombo("##FunCmb", funModeName(funIdx, en))) {
+            for (int i = 0; i < 8; ++i) {
+                if (ImGui::Selectable(funModeName(i, en), i == funIdx)) {
+                    config_.funVoiceMode = static_cast<FunVoiceMode>(i);
+                    pushDspParams(); saveConfig();
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::SameLine(0.0f, S(8));
+        int funAmt = static_cast<int>(std::round(config_.funVoiceAmount * 100.0f));
+        ImGui::SetNextItemWidth(std::max(S(60), ImGui::GetContentRegionAvail().x));
+        if (ImGui::SliderInt("##SlFunAmt", &funAmt, 0, 100, L("程度 %d%%", "%d%%"))) {
+            config_.funVoiceAmount = funAmt / 100.0f; pushDspParams(); saveConfig();
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+}
+
+void TrayApp::drawGameAutoSwitchPage(float width, float height) {
+    const bool en = (config_.language == AppLang::EnUS);
+    ThemePalette th = getTheme(config_.darkTheme);
+    auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
+
+    ImGui::TextColored(th.textPrimary, "%s", L("游戏自动切换 EQ（模式 A · 仅枚举进程名，反作弊完全安全）",
+                                               "Auto Game EQ Switching (Mode A · Process-Name Only, Anti-Cheat Safe)"));
+    ImGui::Dummy(ImVec2(1, S(4)));
+
+    // 1. Top Card: Normal EQ & Game EQ Binding
+    const float bindH = S(112);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(14)));
+    ImGui::BeginChild("##GameBindCard", ImVec2(width, bindH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        const float halfW = std::floor((ImGui::GetContentRegionAvail().x - S(16)) * 0.5f);
+
+        // Left: Normal EQ
+        ImGui::BeginGroup();
+        ImGui::TextColored(th.accent, "%s", L("● 日常 / 一般模式 EQ", "● Normal Mode EQ"));
+        ImGui::Dummy(ImVec2(1, S(4)));
+        ImGui::SetNextItemWidth(halfW);
+        std::string normUtf8 = ConfigStore::wideToUtf8(config_.normalEqFile);
+        if (ImGui::BeginCombo("##BindNormalEq", normUtf8.c_str())) {
+            for (const auto& p : eqProfiles_) {
+                std::string u = ConfigStore::wideToUtf8(p);
+                if (ImGui::Selectable(u.c_str(), ConfigStore::toLower(p) == ConfigStore::toLower(config_.normalEqFile))) {
+                    config_.normalEqFile = p;
+                    saveConfig();
+                    evaluateEqState(true);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndGroup();
+
+        ImGui::SameLine(0.0f, S(16));
+
+        // Right: Game EQ
+        ImGui::BeginGroup();
+        ImGui::TextColored(th.accentOrange, "%s", L("● 游戏运行中自动切换 EQ", "● Auto-Switched Game EQ"));
+        ImGui::Dummy(ImVec2(1, S(4)));
+        ImGui::SetNextItemWidth(halfW);
+        std::string gameUtf8 = ConfigStore::wideToUtf8(config_.gameEqFile);
+        if (ImGui::BeginCombo("##BindGameEq", gameUtf8.c_str())) {
+            for (const auto& p : eqProfiles_) {
+                std::string u = ConfigStore::wideToUtf8(p);
+                if (ImGui::Selectable(u.c_str(), ConfigStore::toLower(p) == ConfigStore::toLower(config_.gameEqFile))) {
+                    config_.gameEqFile = p;
+                    saveConfig();
+                    evaluateEqState(true);
+                }
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndGroup();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+
+    ImGui::Dummy(ImVec2(1, S(6)));
+
+    // 2. Bottom Card: Monitored Game Process List
+    const float listCardH = std::max(S(260), height - ImGui::GetCursorPosY());
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(14)));
+    ImGui::BeginChild("##GameListCard", ImVec2(width, listCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textPrimary, "%s", L("已监控的游戏程序名单 (.exe)", "Monitored Game Executables (.exe)"));
+        ImGui::SameLine();
+        const float btn1W = S(176), btn2W = S(128);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - btn1W - btn2W - S(24));
+        if (drawSolidButton(L("+ 从运行中窗口添加", "+ From Running Window"), ImVec2(btn1W, S(32)),
+                            th.accent, th.accentHover, th.accentActive)) {
+            runningWindows_ = ProcessMonitor::listVisibleWindows();
+            pickerFilter_[0] = '\0';
+            openPickerModal_ = true;
+        }
+        ImGui::SameLine(0.0f, S(8));
+        if (ImGui::Button(L("+ 手动选择 .exe", "+ Browse .exe"), ImVec2(btn2W, S(32)))) {
+            browseExeFile();
+        }
+
+        ImGui::Dummy(ImVec2(1, S(6)));
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(1, S(8)));
+
+        if (config_.gameProcesses.empty()) {
+            ImGui::TextColored(th.textSecondary, "%s",
+                L("尚未添加任何游戏。你可以打开游戏后点击上方「+ 从运行中窗口添加」一键加入。",
+                  "No games added yet. Launch a game and click '+ From Running Window' above."));
+        } else {
+            int removeIdx = -1;
+            const float rowW = ImGui::GetContentRegionAvail().x;
+            for (size_t i = 0; i < config_.gameProcesses.size(); ++i) {
+                const auto& gp = config_.gameProcesses[i];
+                bool isRunningNow = (!activeGameName_.empty() && ConfigStore::toLower(gp) == ConfigStore::toLower(activeGameName_));
+                ImGui::PushID(static_cast<int>(i));
+
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, th.cardSubBg);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(10)));
+                ImGui::BeginChild("##GameRow", ImVec2(rowW, S(48)), ImGuiChildFlags_Border,
+                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(isRunningNow ? th.accentGreen : th.textPrimary, "%s", ConfigStore::wideToUtf8(gp).c_str());
+                if (isRunningNow) {
+                    ImGui::SameLine(0.0f, S(10));
+                    ImGui::TextColored(th.accentGreen, "%s", L("● 运行中（已切至游戏 EQ）", "● Running (Game EQ Active)"));
+                }
+                ImGui::SameLine();
+                ImGui::SetCursorPosX(rowW - S(92));
+                if (drawSolidButton(L("移除", "Remove"), ImVec2(S(76), S(28)),
+                                    th.accentDanger, th.accentDangerHover, th.accentDangerActive)) {
+                    removeIdx = static_cast<int>(i);
+                }
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor();
+                ImGui::PopID();
+            }
+            if (removeIdx >= 0) {
+                config_.gameProcesses.erase(config_.gameProcesses.begin() + removeIdx);
+                saveConfig();
+                evaluateEqState(true);
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+}
+
+void TrayApp::runApoAction(bool isInstall, const std::wstring& targetGuid) {
+    const bool en = (config_.language == AppLang::EnUS);
+    bool micWasRunning = router_.isRunning();
+    if (micWasRunning) router_.stop();
+
+    std::wstring msg;
+    if (isInstall) {
+        KlaraApoInstaller::runElevatedInstall(targetGuid, en, msg);
+    } else {
+        KlaraApoInstaller::runElevatedUninstall(targetGuid, en, msg);
+    }
+
+    eapo_.clearCache();
+    refreshApoStatus();
+    evaluateEqState(true);
+    if (micWasRunning) toggleMicEngine(true);
+
+    noticePopupText_ = ConfigStore::wideToUtf8(msg);
+    openNoticeModal_ = true;
+}
+
+void TrayApp::drawEngineSettingsPage(float width, float height) {
+    const bool en = (config_.language == AppLang::EnUS);
+    ThemePalette th = getTheme(config_.darkTheme);
+    auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
+
+    ImGui::TextColored(th.textPrimary, "%s", L("独立音频引擎与偏好设置", "Standalone Audio Engine & Preferences"));
+    ImGui::Dummy(ImVec2(1, S(4)));
+
+    // 1. TOP CARD: KlaraAPO Standalone Audio Engine (Full-page, zero cramped modal!)
+    const float prefCardH = S(132);
+    const float apoCardH = std::max(S(310), height - ImGui::GetCursorPosY() - prefCardH - S(12));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(14)));
+    ImGui::BeginChild("##ApoEngineCard", ImVec2(width, apoCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textPrimary, "%s", L("KlaraAPO 独立音频引擎（完全脱离 Equalizer APO 依赖）",
+                                                   "KlaraAPO Standalone Engine (Zero Equalizer APO Dependency)"));
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - S(104));
+        if (ImGui::Button(L("刷新状态", "Refresh"), ImVec2(S(88), S(28)))) {
+            refreshApoStatus();
+        }
+
+        ImGui::Dummy(ImVec2(1, S(4)));
+
+        // Live Verified Status Banner
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(10)));
+        ImGui::BeginChild("##ApoBanner", ImVec2(-1.0f, S(64)), ImGuiChildFlags_Border,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        if (apoStatus_.engineActiveInAudiodg) {
+            char buf[256];
+            if (en) {
+                std::snprintf(buf, sizeof(buf),
+                    "● KlaraAPO Verified Running in Windows Audio Engine (audiodg.exe)\n"
+                    "   Stream: %d Hz · %d ch  |  Active Filters: %d  |  Preamp: %+.1f dB%s",
+                    apoStatus_.sampleRate, apoStatus_.channels, apoStatus_.filterCount,
+                    apoStatus_.preampDb, apoStatus_.bypassed ? "  [Bypass]" : "");
+            } else {
+                std::snprintf(buf, sizeof(buf),
+                    "● KlaraAPO 独立音频引擎已在 Windows 音频管线 (audiodg.exe) 中实时生效！\n"
+                    "   当前格式: %d Hz · %d 声道  |  生效频段: %d 段  |  Preamp: %+.1f dB%s",
+                    apoStatus_.sampleRate, apoStatus_.channels, apoStatus_.filterCount,
+                    apoStatus_.preampDb, apoStatus_.bypassed ? "  [原声直通]" : "");
+            }
+            ImGui::TextColored(th.accentGreen, "%s", buf);
+        } else if (apoStatus_.anyEndpointInstalled) {
+            ImGui::TextColored(th.accent, "%s",
+                L("● KlaraAPO 已安装到耳机！请播放任意音乐/视频，若仍未变绿请点击下方「重装修复」重启音频管线。\n"
+                  "   已支持自动停止依赖服务并完整冷重启 Windows 音频引擎，日常切换 EQ 无需管理员权限。",
+                  "● KlaraAPO is installed! Play any audio to verify, or click 'Reinstall' below to reload Audiosrv.\n"
+                  "   Everyday EQ switching runs without Administrator privileges."));
+        } else if (eapo_.isEapoAvailable()) {
+            ImGui::TextColored(th.accentOrange, "%s",
+                L("● 当前处于 Equalizer APO 兼容模式。\n"
+                  "   在下方为你的耳机点击「安装 KlaraAPO」，即可彻底脱离 Equalizer APO 独立运行（卸载可 100% 还原）。",
+                  "● Currently in Equalizer APO compatibility mode.\n"
+                  "   Click 'Install KlaraAPO' on your headphones below to run 100% standalone."));
+        } else {
+            ImGui::TextColored(th.accentDanger, "%s",
+                L("● 尚未安装 KlaraAPO 独立引擎。\n"
+                  "   在下方选择你的耳机或音箱并点击「安装 KlaraAPO」（仅安装时需一次管理员授权）。",
+                  "● KlaraAPO is not installed yet. Click 'Install KlaraAPO' on your playback device below."));
+        }
+        ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
+
+        ImGui::Dummy(ImVec2(1, S(6)));
+
+        // Spacious Playback Endpoints List
+        ImGui::BeginChild("##ApoDevList", ImVec2(-1.0f, ImGui::GetContentRegionAvail().y), ImGuiChildFlags_None);
+        for (size_t i = 0; i < apoEndpoints_.size(); ++i) {
+            const auto& ep = apoEndpoints_[i];
+            ImGui::PushID(static_cast<int>(i));
+
+            std::string nameUtf8 = ConfigStore::wideToUtf8(ep.friendlyName);
+            if (ep.isDefault) nameUtf8 += en ? "   [Default]" : "   [默认设备]";
+
+            const char* stateTxt = L("系统默认 / OEM", "System / OEM");
+            ImVec4 stateCol = th.textSecondary;
+            if (ep.apoState == EndpointApoState::KlaraInstalled) {
+                stateTxt = L("● KlaraAPO 已接管", "● KlaraAPO Installed");
+                stateCol = th.accentGreen;
+            } else if (ep.apoState == EndpointApoState::EqualizerApoInstalled) {
+                stateTxt = L("● Equalizer APO", "● Equalizer APO");
+                stateCol = th.accentOrange;
+            }
+
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, th.cardSubBg);
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(10)));
+            ImGui::BeginChild("##EpRow", ImVec2(-1.0f, S(56)), ImGuiChildFlags_Border,
+                              ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+            const float rowW = ImGui::GetContentRegionAvail().x;
+
+            ImGui::BeginGroup();
+            ImGui::TextColored(th.textPrimary, "%s", nameUtf8.c_str());
+            ImGui::TextColored(stateCol, "%s", stateTxt);
+            ImGui::EndGroup();
+
+            if (ep.apoState == EndpointApoState::KlaraInstalled) {
+                const float b1 = S(96), b2 = S(104);
+                ImGui::SameLine();
+                ImGui::SetCursorPos(ImVec2(rowW - b1 - b2 - S(8) + S(14), S(12)));
+                if (drawSolidButton(L("重装修复", "Reinstall"), ImVec2(b1, S(32)),
+                                    th.accent, th.accentHover, th.accentActive)) {
+                    runApoAction(true, ep.guid);
+                }
+                ImGui::SameLine(0.0f, S(8));
+                if (drawSolidButton(L("卸载并还原", "Uninstall"), ImVec2(b2, S(32)),
+                                    th.accentDanger, th.accentDangerHover, th.accentDangerActive)) {
+                    runApoAction(false, ep.guid);
+                }
+            } else {
+                const float bW = S(136);
+                ImGui::SameLine();
+                ImGui::SetCursorPos(ImVec2(rowW - bW + S(14), S(12)));
+                if (drawSolidButton(L("安装 KlaraAPO", "Install KlaraAPO"), ImVec2(bW, S(32)),
+                                    th.accent, th.accentHover, th.accentActive)) {
+                    runApoAction(true, ep.guid);
+                }
+            }
+
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+            ImGui::Dummy(ImVec2(1, S(2)));
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+
+    ImGui::Dummy(ImVec2(1, S(4)));
+
+    // 2. BOTTOM CARD: Theme, Language & Auto-Start
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(16), S(14)));
+    ImGui::BeginChild("##PrefsCard", ImVec2(width, prefCardH), ImGuiChildFlags_Border,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    {
+        // Row 1: Theme + Language
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textSecondary, "%s", L("界面主题:", "Theme:"));
+        ImGui::SameLine(0.0f, S(10));
+        if (!config_.darkTheme) {
+            drawSolidButton(L("浅色主题 (当前)", "Light (Active)"), ImVec2(S(136), S(32)),
+                            th.accent, th.accentHover, th.accentActive);
+        } else if (ImGui::Button(L("浅色主题", "Light"), ImVec2(S(112), S(32)))) {
+            config_.darkTheme = false; themeDirty_ = true; saveConfig();
+        }
+        ImGui::SameLine(0.0f, S(8));
+        if (config_.darkTheme) {
+            drawSolidButton(L("暗色主题 (当前)", "Dark (Active)"), ImVec2(S(136), S(32)),
+                            th.accent, th.accentHover, th.accentActive);
+        } else if (ImGui::Button(L("暗色主题", "Dark"), ImVec2(S(112), S(32)))) {
+            config_.darkTheme = true; themeDirty_ = true; saveConfig();
+        }
+
+        ImGui::SameLine(0.0f, S(28));
+        ImGui::TextColored(th.textSecondary, "%s", L("语言:", "Language:"));
+        ImGui::SameLine(0.0f, S(10));
+        if (!en) {
+            drawSolidButton("简体中文", ImVec2(S(96), S(32)), th.accent, th.accentHover, th.accentActive);
+        } else if (ImGui::Button("简体中文", ImVec2(S(96), S(32)))) {
+            config_.language = AppLang::ZhCN; saveConfig(); addOrUpdateTrayIcon();
+        }
+        ImGui::SameLine(0.0f, S(8));
+        if (en) {
+            drawSolidButton("English", ImVec2(S(96), S(32)), th.accent, th.accentHover, th.accentActive);
+        } else if (ImGui::Button("English", ImVec2(S(96), S(32)))) {
+            config_.language = AppLang::EnUS; saveConfig(); addOrUpdateTrayIcon();
+        }
+
+        ImGui::Dummy(ImVec2(1, S(10)));
+        ImGui::Separator();
+        ImGui::Dummy(ImVec2(1, S(8)));
+
+        // Row 2: Auto-Start toggle
+        bool autoRun = autoRunEnabled_;
+        if (drawToggleSwitch("##AutoRunToggle", &autoRun, th.accentGreen, th, uiScale_)) {
+            autoRunEnabled_ = autoRun;
+            config_.startMinimized = autoRun;
+            ConfigStore::setAutoRunEnabled(autoRun);
+            saveConfig();
+        }
+        ImGui::SameLine(0.0f, S(10));
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(th.textPrimary, "%s", L("开机自动启动并静默隐藏至右下角托盘（零 GPU 占用）",
+                                                   "Start with Windows minimized to tray (0% GPU usage)"));
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
 }
 
 void TrayApp::drawCalibWizardModal() {
@@ -1598,110 +2172,79 @@ void TrayApp::drawCalibWizardModal() {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(540.0f, 245.0f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(S(540), S(320)), ImGuiCond_Appearing);
 
     if (ImGui::BeginPopupModal("##CalibWizard", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
-        const auto& tel = router_.dsp().telemetry();
-        auto phase = static_cast<CalibPhase>(tel.calibPhase.load(std::memory_order_acquire));
-        if (phase != calibUiPhase_ && phase != CalibPhase::Idle) {
-            calibUiPhase_ = phase;
-            if (phase == CalibPhase::VoiceStep) {
-                // Re-enable IME only after Step 1 finishes if needed (Enter still works cleanly)
-                ImmAssociateContextEx(hwnd_, nullptr, IACE_DEFAULT);
-            }
-        }
+        const DspTelemetry& tel = router_.dsp().telemetry();
+        const auto dspPhase = static_cast<CalibPhase>(tel.calibPhase.load(std::memory_order_relaxed));
 
         if (calibUiPhase_ == CalibPhase::KeyboardStep) {
-            ImGui::TextColored(th.accent, "%s", L("步骤 1 / 2 · 键盘与环境噪音校准（4 秒）", "Step 1 / 2 · Keyboard & Ambient Noise (4s)"));
+            ImGui::TextColored(th.accent, "%s", L("第 1/2 步 · 键盘与环境噪音采样（纯内存，绝不保存录音）",
+                                                  "Step 1/2 · Keyboard & Room Noise Profile (RAM-Only)"));
             ImGui::Separator();
-            ImGui::Spacing();
-            ImGui::TextWrapped("%s", L("请保持安静不要说话，按平时打游戏的力度随意敲击键盘！", "Stay silent and type on your keyboard normally!"));
-            ImGui::TextColored(th.textSecondary, "%s", L("已自动屏蔽中文输入法与按键提示音 · 纯内存分析，不保存任何录音文件", "IME & key beeps disabled · RAM-only analysis, zero audio files saved"));
-            ImGui::Spacing();
+            ImGui::Dummy(ImVec2(1, S(8)));
+            ImGui::TextWrapped("%s", L("请保持安静不要说话，用力连续敲击键盘任意按键（已自动屏蔽输入法与按键提示音）。",
+                                       "Stay silent and type firmly on your keyboard (IME & system key beeps are silenced)."));
+            ImGui::Dummy(ImVec2(1, S(12)));
 
-            int left = tel.calibKeyFramesLeft.load(std::memory_order_relaxed);
-            float frac = std::clamp(static_cast<float>(400 - left) / 400.0f, 0.0f, 1.0f);
-            ImGui::ProgressBar(frac, ImVec2(-1.0f, 20.0f));
-            int vadPct = static_cast<int>(std::round(tel.vadProb.load(std::memory_order_relaxed) * 100.0f));
-            ImGui::Text(L("剩余 %.1f 秒   |   已检测按键: %d 次   |   实时噪音波动: %d%%",
-                          "%.1fs left   |   Key hits: %d   |   Live noise VAD: %d%%"),
-                        std::max(0.0f, left * 0.01f), calibKeyHits_, vadPct);
+            int framesLeft = tel.calibKeyFramesLeft.load(std::memory_order_relaxed);
+            float prog = std::clamp(1.0f - static_cast<float>(framesLeft) / 400.0f, 0.0f, 1.0f);
+            ImGui::ProgressBar(prog, ImVec2(-1.0f, S(24)));
+            ImGui::Dummy(ImVec2(1, S(8)));
 
-            ImGui::Spacing();
-            if (ImGui::Button(L("取消", "Cancel"), ImVec2(100, 30))) {
-                router_.dsp().params().calibCancelRequested.store(true, std::memory_order_relaxed);
-                ImmAssociateContextEx(hwnd_, nullptr, IACE_DEFAULT);
+            char stat[128];
+            std::snprintf(stat, sizeof(stat), L("已捕获敲击: %d 次  |  实时噪音峰值: %.0f%%", "Keystrokes: %d  |  Noise Peak: %.0f%%"),
+                          calibKeyHits_, std::clamp(tel.inputPeak.load(std::memory_order_relaxed) * 100.0f, 0.0f, 100.0f));
+            ImGui::TextColored(th.textSecondary, "%s", stat);
+
+            if (dspPhase == CalibPhase::VoiceStep) {
+                calibUiPhase_ = CalibPhase::VoiceStep;
+                calibNeedMoreVoice_ = false;
+            }
+
+            ImGui::SetCursorPosY(S(268));
+            if (ImGui::Button(L("取消校准", "Cancel"), ImVec2(S(110), S(32)))) {
+                router_.dsp().params().calibCancelRequested.store(true);
                 if (calibTempCapture_) { router_.stop(); calibTempCapture_ = false; }
                 openCalibModal_ = false;
                 ImGui::CloseCurrentPopup();
             }
         } else if (calibUiPhase_ == CalibPhase::VoiceStep) {
-            ImGui::TextColored(th.accentGreen, "%s", L("步骤 2 / 2 · 自由节奏人声朗读校准（不限时）", "Step 2 / 2 · Read Aloud at Your Own Pace (No Timer)"));
+            ImGui::TextColored(th.accentGreen, "%s", L("第 2/2 步 · 自由节奏人声校准（不限时，读完按回车确认）",
+                                                       "Step 2/2 · User-Paced Voice Calibration (Press Enter When Done)"));
             ImGui::Separator();
-            ImGui::Spacing();
+            ImGui::Dummy(ImVec2(1, S(8)));
+            ImGui::TextWrapped("%s", L("请用平时打游戏/语音时的正常语速和音量，从容朗读下面诗句：",
+                                       "Read the sentence below at your normal speaking voice & pace:"));
+
             ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
-            ImGui::BeginChild("##PoemBox", ImVec2(0, 56.0f), ImGuiChildFlags_Border);
-            ImGui::SetCursorPosY(16.0f);
-            const char* poem = L("「 床前明月光，疑是地上霜，举头望明月，低头思故乡。 」",
-                                 "\" The quick brown fox jumps over the lazy dog near the quiet river. \"");
-            float tw = ImGui::CalcTextSize(poem).x;
-            ImGui::SetCursorPosX(std::max(10.0f, (ImGui::GetWindowWidth() - tw) * 0.5f));
-            ImGui::TextColored(th.textPrimary, "%s", poem);
+            ImGui::BeginChild("##PoemBox", ImVec2(-1.0f, S(68)), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+            ImGui::Dummy(ImVec2(1, S(6)));
+            ImGui::TextColored(th.textPrimary, "%s",
+                L("  「清风徐来，水波不兴。举酒属客，诵明月之诗，歌窈窕之章。」",
+                  "  \"The quick brown fox jumps over the lazy dog, loud and clear.\""));
             ImGui::EndChild();
             ImGui::PopStyleColor();
 
-            float peak = tel.calibVoiceLevel.load(std::memory_order_relaxed);
-            float barFrac = (peak > 1e-4f) ? std::clamp((20.0f * std::log10(peak) + 60.0f) / 60.0f, 0.0f, 1.0f) : 0.0f;
-            ImGui::ProgressBar(barFrac, ImVec2(-1.0f, 16.0f), "");
+            ImGui::Dummy(ImVec2(1, S(8)));
+            float voiceSec = tel.calibVoiceSec.load(std::memory_order_relaxed);
+            char vstat[128];
+            std::snprintf(vstat, sizeof(vstat), L("已采集有效语音: %.1f 秒  |  当前麦克风电平: %.0f%%",
+                                                  "Voice captured: %.1f s  |  Mic level: %.0f%%"),
+                          voiceSec, std::clamp(tel.inputPeak.load(std::memory_order_relaxed) * 100.0f, 0.0f, 100.0f));
+            ImGui::TextColored(voiceSec >= 0.3f ? th.accentGreen : th.textSecondary, "%s", vstat);
 
-            float vSec = tel.calibVoiceSec.load(std::memory_order_relaxed);
             if (calibNeedMoreVoice_) {
-                ImGui::TextColored(th.accentDanger, "%s", L("未检测到有效人声，请确认麦克风未静音并朗读诗句后再确认！", "No voice detected yet, please read aloud first!"));
-            } else {
-                ImGui::Text(L("已采集有效人声: %.1f 秒   —   慢慢念完后按 Enter 或点击下方按钮",
-                              "Voice captured: %.1fs   —   Press Enter or click Done when finished"), vSec);
+                ImGui::TextColored(th.accentDanger, "%s", L("还没收到清晰人声，请对着麦克风再念一句后再按确认。",
+                                                            "No clear voice detected yet. Please speak once more."));
             }
 
-            ImGui::Spacing();
-            bool finishPressed = ImGui::Button(L("我念完了 (Enter)", "I'm Done (Enter)"), ImVec2(160, 30)) ||
-                                 ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
-            if (finishPressed) {
-                if (vSec < 0.15f) {
-                    calibNeedMoreVoice_ = true;
-                } else {
-                    calibNeedMoreVoice_ = false;
-                    router_.dsp().params().calibFinishVoiceRequested.store(true, std::memory_order_relaxed);
-                }
-            }
-            ImGui::SameLine();
-            if (ImGui::Button(L("取消", "Cancel"), ImVec2(90, 30)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-                router_.dsp().params().calibCancelRequested.store(true, std::memory_order_relaxed);
-                if (calibTempCapture_) { router_.stop(); calibTempCapture_ = false; }
-                openCalibModal_ = false;
-                ImGui::CloseCurrentPopup();
-            }
-        } else if (calibUiPhase_ == CalibPhase::Done) {
-            float gainDb = tel.calibRecommendedGainDb.load(std::memory_order_relaxed);
-            float aiStr  = tel.calibRecommendedAi.load(std::memory_order_relaxed);
-            float vadG   = tel.calibRecommendedVad.load(std::memory_order_relaxed);
-            float drAmt  = tel.calibRecommendedDereverb.load(std::memory_order_relaxed);
-
-            ImGui::TextColored(th.accentGreen, "%s", L("校准完成！已自动优化全部麦克风参数", "Calibration Complete! Optimal settings ready."));
-            ImGui::Separator();
-            ImGui::Spacing();
-            ImGui::TextWrapped("%s", L("已根据你的键盘噪音、人声响度与房间回响完成标定（已启用双阈值防啪嗒门控）：",
-                                       "Tuned for your keyboard, voice loudness & room echo (Hysteresis gate active):"));
-            ImGui::Spacing();
-            ImGui::TextColored(th.accent, L("输入增益: %+.0f dB   |   AI降噪: %d%%   |   键盘过滤: %d%%   |   去回声: %d%%",
-                                            "Gain: %+.0f dB   |   AI: %d%%   |   Key Gate: %d%%   |   De-Reverb: %d%%"),
-                               gainDb, static_cast<int>(std::round(aiStr * 100.0f)),
-                               static_cast<int>(std::round(vadG * 100.0f)),
-                               static_cast<int>(std::round(drAmt * 100.0f)));
-            ImGui::Spacing();
-            if (ImGui::Button(L("应用并完成 (Enter)", "Apply & Done (Enter)"), ImVec2(180, 32)) ||
-                ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) {
-                config_.aiDenoiseEnabled = true;
-                config_.inputGainDb = gainDb;
+            if (dspPhase == CalibPhase::Done) {
+                float gain = tel.calibRecommendedGainDb.load(std::memory_order_relaxed);
+                float aiStr = tel.calibRecommendedAi.load(std::memory_order_relaxed);
+                float vadG = tel.calibRecommendedVad.load(std::memory_order_relaxed);
+                float drAmt = tel.calibRecommendedDereverb.load(std::memory_order_relaxed);
+                config_.inputGainDb = gain;
                 config_.aiDenoiseStrength = aiStr;
                 config_.vadGateThreshold = vadG;
                 config_.dereverbAmount = drAmt;
@@ -1709,10 +2252,35 @@ void TrayApp::drawCalibWizardModal() {
                 saveConfig();
                 if (calibTempCapture_) { router_.stop(); calibTempCapture_ = false; }
                 openCalibModal_ = false;
+                calibUiPhase_ = CalibPhase::Idle;
+                ImGui::CloseCurrentPopup();
+                char doneMsg[256];
+                std::snprintf(doneMsg, sizeof(doneMsg),
+                    L("校准完成！已自动优化参数：\n输入增益 %+.0f dB | AI 降噪 %.0f%% | 键盘门控 %.0f%% | 去回声 %.0f%%",
+                      "Calibration Complete!\nGain %+.0f dB | AI Denoise %.0f%% | Gate %.0f%% | De-Reverb %.0f%%"),
+                    gain, aiStr * 100.0f, vadG * 100.0f, drAmt * 100.0f);
+                noticePopupText_ = doneMsg;
+                openNoticeModal_ = true;
+            }
+
+            ImGui::SetCursorPosY(S(268));
+            bool enterPressed = ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+            if (drawSolidButton(L("念完了，确认校准 (Enter)", "Done, Finish (Enter)"), ImVec2(S(220), S(32)),
+                                th.accentGreen, th.accentGreenHover, th.accentGreenActive) || enterPressed) {
+                if (voiceSec < 0.15f) {
+                    calibNeedMoreVoice_ = true;
+                } else {
+                    router_.dsp().params().calibFinishVoiceRequested.store(true);
+                }
+            }
+            ImGui::SameLine(0.0f, S(10));
+            if (ImGui::Button(L("取消", "Cancel"), ImVec2(S(96), S(32)))) {
+                router_.dsp().params().calibCancelRequested.store(true);
+                if (calibTempCapture_) { router_.stop(); calibTempCapture_ = false; }
+                openCalibModal_ = false;
                 ImGui::CloseCurrentPopup();
             }
         }
-
         ImGui::EndPopup();
     }
 }
@@ -1729,22 +2297,18 @@ void TrayApp::drawWindowPickerModal() {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(520.0f, 380.0f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(S(560), S(390)), ImGuiCond_Appearing);
 
     if (ImGui::BeginPopupModal("##WindowPicker", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
-        ImGui::TextColored(th.textPrimary, "%s", L("从当前运行中的窗口一键添加游戏", "Add Game From Running Windows"));
+        ImGui::TextColored(th.textPrimary, "%s", L("从当前运行中窗口一键添加游戏 (.exe)", "Add Game from Running Windows (.exe)"));
         ImGui::Separator();
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 86.0f);
-        ImGui::InputTextWithHint("##FilterWin", L("搜索窗口标题或 .exe...", "Filter window or .exe..."), pickerFilter_, sizeof(pickerFilter_));
-        ImGui::SameLine();
-        if (ImGui::Button(L("刷新", "Refresh"), ImVec2(78.0f, 0.0f))) {
-            runningWindows_ = ProcessMonitor::listVisibleWindows();
-        }
-
+        ImGui::SetNextItemWidth(-1.0f);
+        ImGui::InputTextWithHint("##PickFilter", L("输入关键字过滤窗口或进程名...", "Filter windows or process names..."),
+                                 pickerFilter_, sizeof(pickerFilter_));
         std::string flt = pickerFilter_;
         std::transform(flt.begin(), flt.end(), flt.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
-        ImGui::BeginChild("##WinListScroll", ImVec2(0, -38.0f), ImGuiChildFlags_Border);
+        ImGui::BeginChild("##WinList", ImVec2(0, S(268)), ImGuiChildFlags_Border);
         for (const auto& e : runningWindows_) {
             std::string title = ConfigStore::wideToUtf8(e.windowTitle);
             std::string exe = ConfigStore::wideToUtf8(e.processName);
@@ -1754,14 +2318,15 @@ void TrayApp::drawWindowPickerModal() {
                 std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (low.find(flt) == std::string::npos) continue;
             }
-            if (ImGui::Selectable(combined.c_str())) {
+            if (ImGui::Selectable(combined.c_str(), false, 0, ImVec2(0, S(26)))) {
                 addGameProcess(e.processName);
                 ImGui::CloseCurrentPopup();
             }
         }
         ImGui::EndChild();
 
-        if (ImGui::Button(L("关闭", "Close"), ImVec2(100.0f, 28.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::Dummy(ImVec2(1, S(4)));
+        if (ImGui::Button(L("关闭", "Close"), ImVec2(S(100), S(32))) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -1780,19 +2345,19 @@ void TrayApp::drawSaveAsEqModal() {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(400.0f, 150.0f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(S(420), S(162)), ImGuiCond_Appearing);
 
     if (ImGui::BeginPopupModal("##SaveAsEq", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextColored(th.textPrimary, "%s",
-            saveAsIsNew_ ? L("新建本地 EQ 配置文件", "Create New Local EQ Profile")
+            saveAsIsNew_ ? L("新建本地 EQ 配置文件 (.txt)", "Create New Local EQ Profile (.txt)")
                          : L("另存 EQ 配置到 eq_profiles\\", "Save EQ Profile As"));
         ImGui::Separator();
-        ImGui::Spacing();
+        ImGui::Dummy(ImVec2(1, S(6)));
         ImGui::SetNextItemWidth(-1.0f);
         bool enterPressed = ImGui::InputText("##EqNameIn", saveAsNameBuf_, sizeof(saveAsNameBuf_), ImGuiInputTextFlags_EnterReturnsTrue);
-        ImGui::Spacing();
+        ImGui::Dummy(ImVec2(1, S(10)));
 
-        if (ImGui::Button(L("保存", "Save"), ImVec2(100.0f, 28.0f)) || enterPressed) {
+        if (drawSolidButton(L("保存", "Save"), ImVec2(S(104), S(32)), th.accent, th.accentHover, th.accentActive) || enterPressed) {
             std::string raw = saveAsNameBuf_;
             if (!raw.empty()) {
                 if (raw.size() < 4 || raw.substr(raw.size() - 4) != ".txt") raw += ".txt";
@@ -1804,8 +2369,8 @@ void TrayApp::drawSaveAsEqModal() {
                 ImGui::CloseCurrentPopup();
             }
         }
-        ImGui::SameLine();
-        if (ImGui::Button(L("取消", "Cancel"), ImVec2(90.0f, 28.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::SameLine(0.0f, S(8));
+        if (ImGui::Button(L("取消", "Cancel"), ImVec2(S(92), S(32))) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
@@ -1815,145 +2380,6 @@ void TrayApp::drawSaveAsEqModal() {
 void TrayApp::refreshApoStatus() {
     apoEndpoints_ = KlaraApoInstaller::enumerateRenderEndpoints();
     apoStatus_ = KlaraApoInstaller::queryStatus();
-}
-
-void TrayApp::drawApoEngineModal() {
-    const bool en = (config_.language == AppLang::EnUS);
-    ThemePalette th = getTheme(config_.darkTheme);
-    auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
-
-    if (openApoModal_) {
-        ImGui::OpenPopup("##KlaraApoModal");
-        openApoModal_ = false;
-    }
-
-    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
-    ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(600.0f, 410.0f), ImGuiCond_Appearing);
-
-    if (ImGui::BeginPopupModal("##KlaraApoModal", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
-        ImGui::TextColored(th.textPrimary, "%s", L("KlaraAPO 独立音频引擎管理（完全脱离 Equalizer APO）",
-                                                   "KlaraAPO Standalone Engine Manager (No Equalizer APO Required)"));
-        ImGui::Separator();
-        ImGui::Spacing();
-
-        // Live Engine Status Summary Box
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
-        ImGui::BeginChild("##ApoStatusCard", ImVec2(0, 62.0f), ImGuiChildFlags_Border);
-        if (apoStatus_.engineActiveInAudiodg) {
-            char buf[256];
-            if (en) {
-                std::snprintf(buf, sizeof(buf),
-                    "● Verified Active in Windows Audio Engine (audiodg.exe)\n"
-                    "   Format: %d Hz · %d ch  |  Filters: %d  |  Preamp: %+.1f dB%s",
-                    apoStatus_.sampleRate, apoStatus_.channels, apoStatus_.filterCount,
-                    apoStatus_.preampDb, apoStatus_.bypassed ? "  [Bypass]" : "");
-            } else {
-                std::snprintf(buf, sizeof(buf),
-                    "● KlaraAPO 独立引擎已在 Windows 音频管线 (audiodg.exe) 中实时运行！\n"
-                    "   当前采样率: %d Hz · %d 声道  |  生效频段: %d 段  |  Preamp: %+.1f dB%s",
-                    apoStatus_.sampleRate, apoStatus_.channels, apoStatus_.filterCount,
-                    apoStatus_.preampDb, apoStatus_.bypassed ? "  [原声直通]" : "");
-            }
-            ImGui::TextColored(th.accentGreen, "%s", buf);
-        } else if (apoStatus_.anyEndpointInstalled) {
-            ImGui::TextColored(th.accent, "%s",
-                L("● KlaraAPO 已安装到播放设备！播放任意音乐/视频后将自动接管并显示采样率。\n"
-                  "   已完全脱离 Equalizer APO，日常切 EQ 与实时调音无需管理员权限。",
-                  "● KlaraAPO is installed! Play any audio to verify live audiodg.exe attachment.\n"
-                  "   Zero Equalizer APO dependency; everyday EQ switching needs no Admin."));
-        } else if (eapo_.isEapoAvailable()) {
-            ImGui::TextColored(th.accentGame, "%s",
-                L("● 当前正使用 Equalizer APO 兼容模式。\n"
-                  "   在下方为你的耳机点击「安装 KlaraAPO」，即可彻底独立运行（可随时无损还原）。",
-                  "● Currently using Equalizer APO compatibility mode.\n"
-                  "   Click 'Install KlaraAPO' on your headphones below to run 100% standalone."));
-        } else {
-            ImGui::TextColored(th.accentDanger, "%s",
-                L("● 尚未安装独立 KlaraAPO 引擎。\n"
-                  "   请在下方选择你的耳机或音箱，点击「安装 KlaraAPO」即可生效（仅安装时需一次 UAC 授权）。",
-                  "● KlaraAPO is not installed yet.\n"
-                  "   Click 'Install KlaraAPO' on your playback device below (one-time UAC)."));
-        }
-        ImGui::EndChild();
-        ImGui::PopStyleColor();
-
-        ImGui::Spacing();
-        ImGui::TextColored(th.textSecondary, "%s",
-            L("选择要接管的播放设备（安装前自动二进制备份原始 FxProperties，卸载可 100% 还原）：",
-              "Playback endpoints (original FxProperties are backed up losslessly before install):"));
-
-        ImGui::BeginChild("##ApoEndpointList", ImVec2(0, 220.0f), ImGuiChildFlags_Border);
-        for (size_t i = 0; i < apoEndpoints_.size(); ++i) {
-            const auto& ep = apoEndpoints_[i];
-            ImGui::PushID(static_cast<int>(i));
-
-            std::string nameUtf8 = ConfigStore::wideToUtf8(ep.friendlyName);
-            if (ep.isDefault) nameUtf8 += en ? "  [Default]" : "  [默认设备]";
-
-            const char* stateTxt = L("系统默认/OEM", "System / OEM");
-            ImVec4 stateCol = th.textSecondary;
-            if (ep.apoState == EndpointApoState::KlaraInstalled) {
-                stateTxt = L("KlaraAPO 已接管", "KlaraAPO Active");
-                stateCol = th.accentGreen;
-            } else if (ep.apoState == EndpointApoState::EqualizerApoInstalled) {
-                stateTxt = L("Equalizer APO", "Equalizer APO");
-                stateCol = th.accentGame;
-            }
-
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(th.textPrimary, "%s", nameUtf8.c_str());
-            ImGui::TextColored(stateCol, "  [%s]", stateTxt);
-            ImGui::SameLine(ImGui::GetContentRegionAvail().x - 135.0f);
-
-            if (ep.apoState == EndpointApoState::KlaraInstalled) {
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z, 0.22f));
-                if (ImGui::Button(L("卸载并还原", "Uninstall"), ImVec2(130.0f, 26.0f))) {
-                    bool micWasRunning = router_.isRunning();
-                    if (micWasRunning) router_.stop();
-                    std::wstring msg;
-                    KlaraApoInstaller::runElevatedUninstall(ep.guid, en, msg);
-                    eapo_.clearCache();
-                    refreshApoStatus();
-                    evaluateEqState(true);
-                    if (micWasRunning) toggleMicEngine(true);
-                    noticePopupText_ = ConfigStore::wideToUtf8(msg);
-                    openNoticeModal_ = true;
-                }
-                ImGui::PopStyleColor();
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, th.accent);
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 1, 1, 1));
-                if (ImGui::Button(L("安装 KlaraAPO", "Install KlaraAPO"), ImVec2(130.0f, 26.0f))) {
-                    bool micWasRunning = router_.isRunning();
-                    if (micWasRunning) router_.stop();
-                    std::wstring msg;
-                    KlaraApoInstaller::runElevatedInstall(ep.guid, en, msg);
-                    eapo_.clearCache();
-                    refreshApoStatus();
-                    evaluateEqState(true);
-                    if (micWasRunning) toggleMicEngine(true);
-                    noticePopupText_ = ConfigStore::wideToUtf8(msg);
-                    openNoticeModal_ = true;
-                }
-                ImGui::PopStyleColor(2);
-            }
-
-            if (i + 1 < apoEndpoints_.size()) ImGui::Separator();
-            ImGui::PopID();
-        }
-        ImGui::EndChild();
-
-        ImGui::Spacing();
-        if (ImGui::Button(L("刷新状态", "Refresh"), ImVec2(100.0f, 28.0f))) {
-            refreshApoStatus();
-        }
-        ImGui::SameLine();
-        if (ImGui::Button(L("关闭", "Close"), ImVec2(100.0f, 28.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::EndPopup();
-    }
 }
 
 void TrayApp::loadProfileIntoEditor(const std::wstring& fileName) {
@@ -1969,7 +2395,6 @@ void TrayApp::loadProfileIntoEditor(const std::wstring& fileName) {
 
 void TrayApp::livePreviewEditorEq() {
     if (isEqBypassed_) return;
-    // Serialize in memory and hot-apply to Equalizer APO without overwriting the user's .txt yet!
     std::ostringstream ss;
     ss << std::fixed << std::setprecision(1) << "Preamp: " << editorEq_.preampDb << " dB\r\n";
     for (size_t i = 0; i < editorEq_.bands.size(); ++i) {
@@ -1999,7 +2424,6 @@ void TrayApp::saveEditorEq(const std::wstring& targetName) {
         editorDirty_ = false;
         editorPreviewPending_ = false;
         refreshEqProfiles();
-        // Immediately force-apply if this file is currently active
         std::wstring err;
         const std::wstring& activeFile = isGameModeActive_ ? config_.gameEqFile : config_.normalEqFile;
         if (!isEqBypassed_ && ConfigStore::toLower(activeFile) == ConfigStore::toLower(targetName)) {
@@ -2022,25 +2446,15 @@ void TrayApp::deleteEditorEq() {
 
 void TrayApp::refreshEqProfiles() {
     eqProfiles_ = eapo_.listLocalProfileFiles();
-    auto exists = [&](const std::wstring& name) {
-        std::wstring ln = ConfigStore::toLower(name);
+    auto existsInList = [&](const std::wstring& name) {
         for (const auto& p : eqProfiles_) {
-            if (ConfigStore::toLower(p) == ln) return true;
+            if (ConfigStore::toLower(p) == ConfigStore::toLower(name)) return true;
         }
         return false;
     };
-    if (!exists(config_.normalEqFile) && !eqProfiles_.empty()) {
-        config_.normalEqFile = eqProfiles_.front();
-        for (const auto& p : eqProfiles_) {
-            if (ConfigStore::toLower(p).find(L"normal") != std::wstring::npos) { config_.normalEqFile = p; break; }
-        }
-    }
-    if (!exists(config_.gameEqFile) && !eqProfiles_.empty()) {
-        config_.gameEqFile = eqProfiles_.back();
-        for (const auto& p : eqProfiles_) {
-            std::wstring lp = ConfigStore::toLower(p);
-            if (lp.find(L"e9") != std::wstring::npos || lp.find(L"game") != std::wstring::npos) { config_.gameEqFile = p; break; }
-        }
+    if (!eqProfiles_.empty()) {
+        if (!existsInList(config_.normalEqFile)) config_.normalEqFile = eqProfiles_.front();
+        if (!existsInList(config_.gameEqFile)) config_.gameEqFile = eqProfiles_.back();
     }
 }
 
@@ -2049,83 +2463,61 @@ void TrayApp::refreshAudioDevices() {
     renderDevices_ = WasapiRouter::enumerateDevices(false);
     virtualRenderDevices_.clear();
     for (const auto& d : renderDevices_) {
-        if (d.isVirtual) virtualRenderDevices_.push_back(d);
+        if (d.isVirtual || WasapiRouter::isVirtualAudioDeviceName(d.name)) virtualRenderDevices_.push_back(d);
     }
 
-    auto hasCap = [&](const std::wstring& id) {
-        for (const auto& d : captureDevices_) if (d.id == id) return true;
+    auto hasId = [](const std::vector<AudioDeviceInfo>& list, const std::wstring& id) {
+        for (const auto& d : list) if (d.id == id) return true;
         return false;
     };
-    if (!hasCap(config_.captureDeviceId) && !captureDevices_.empty()) {
-        config_.captureDeviceId = captureDevices_.front().id;
+    if (!hasId(captureDevices_, config_.captureDeviceId)) {
+        config_.captureDeviceId.clear();
         for (const auto& d : captureDevices_) {
-            std::wstring ln = ConfigStore::toLower(d.name);
-            if (ln.find(L"focusrite") != std::wstring::npos || ln.find(L"analogue") != std::wstring::npos) {
-                config_.captureDeviceId = d.id;
-                break;
-            }
+            if (!d.isVirtual && !WasapiRouter::isVirtualAudioDeviceName(d.name)) { config_.captureDeviceId = d.id; break; }
         }
+        if (config_.captureDeviceId.empty() && !captureDevices_.empty()) config_.captureDeviceId = captureDevices_.front().id;
     }
-
-    auto hasVirt = [&](const std::wstring& id) {
-        for (const auto& d : virtualRenderDevices_) if (d.id == id) return true;
-        return false;
-    };
-    if (!config_.renderDeviceId.empty() && !hasVirt(config_.renderDeviceId)) {
+    if (!config_.renderDeviceId.empty() && !hasId(virtualRenderDevices_, config_.renderDeviceId)) {
         config_.renderDeviceId.clear();
     }
     if (config_.renderDeviceId.empty() && !virtualRenderDevices_.empty()) {
-        for (const auto& d : virtualRenderDevices_) {
-            std::wstring ln = ConfigStore::toLower(d.name);
-            if (ln.find(L"cable input") != std::wstring::npos || ln.find(L"voicemeeter input") != std::wstring::npos) {
-                config_.renderDeviceId = d.id;
-                break;
-            }
-        }
+        config_.renderDeviceId = virtualRenderDevices_.front().id;
     }
-
-    auto hasRen = [&](const std::wstring& id) {
-        for (const auto& d : renderDevices_) if (d.id == id) return true;
-        return false;
-    };
-    if (!hasRen(config_.monitorDeviceId) && !renderDevices_.empty()) {
-        config_.monitorDeviceId = renderDevices_.front().id;
+    if (!hasId(renderDevices_, config_.monitorDeviceId)) {
+        config_.monitorDeviceId.clear();
         for (const auto& d : renderDevices_) {
-            if (!d.isVirtual) { config_.monitorDeviceId = d.id; break; }
+            if (!d.isVirtual && !WasapiRouter::isVirtualAudioDeviceName(d.name)) { config_.monitorDeviceId = d.id; break; }
         }
+        if (config_.monitorDeviceId.empty() && !renderDevices_.empty()) config_.monitorDeviceId = renderDevices_.front().id;
     }
 }
 
 void TrayApp::pushDspParams() {
     auto& p = router_.dsp().params();
-    p.aiDenoiseEnabled.store(config_.aiDenoiseEnabled, std::memory_order_relaxed);
-    p.aiEngine.store(static_cast<int>(config_.aiEngine), std::memory_order_relaxed);
-    p.aiDenoiseStrength.store(config_.aiDenoiseStrength, std::memory_order_relaxed);
-    p.vadGateThreshold.store(config_.vadGateThreshold, std::memory_order_relaxed);
-    p.dereverbAmount.store(config_.dereverbAmount, std::memory_order_relaxed);
-    p.inputGainDb.store(config_.inputGainDb, std::memory_order_relaxed);
-
-    p.voiceFxEnabled.store(config_.voiceFxEnabled, std::memory_order_relaxed);
-    p.colorX.store(config_.colorX, std::memory_order_relaxed);
-    p.colorY.store(config_.colorY, std::memory_order_relaxed);
-    p.warmthAmount.store(config_.warmthAmount, std::memory_order_relaxed);
-    p.deEsserAmount.store(config_.deEsserAmount, std::memory_order_relaxed);
-    p.compAmount.store(config_.compAmount, std::memory_order_relaxed);
-    p.funVoiceMode.store(static_cast<int>(config_.funVoiceMode), std::memory_order_relaxed);
-    p.funVoiceAmount.store(config_.funVoiceAmount, std::memory_order_relaxed);
-
-    router_.setChannelMode(config_.inputChannelMode);
+    p.aiDenoiseEnabled.store(config_.aiDenoiseEnabled);
+    p.aiEngine.store(static_cast<int>(config_.aiEngine));
+    p.aiDenoiseStrength.store(config_.aiDenoiseStrength);
+    p.vadGateThreshold.store(config_.vadGateThreshold);
+    p.dereverbAmount.store(config_.dereverbAmount);
+    p.inputGainDb.store(config_.inputGainDb);
+    p.voiceFxEnabled.store(config_.voiceFxEnabled);
+    p.colorX.store(config_.colorX);
+    p.colorY.store(config_.colorY);
+    p.warmthAmount.store(config_.warmthAmount);
+    p.deEsserAmount.store(config_.deEsserAmount);
+    p.compAmount.store(config_.compAmount);
+    p.funVoiceMode.store(static_cast<int>(config_.funVoiceMode));
+    p.funVoiceAmount.store(config_.funVoiceAmount);
 }
 
 void TrayApp::evaluateEqState(bool forceApply) {
     const bool isEn = (config_.language == AppLang::EnUS);
-
     if (config_.eqMode == EqSwitchMode::Off) {
-        const bool changed = !isEqBypassed_;
+        const bool stateChanged = !isEqBypassed_ || isGameModeActive_ || !activeGameName_.empty();
         isEqBypassed_ = true;
         isGameModeActive_ = false;
         activeGameName_.clear();
-        if (forceApply || changed) {
+        if (forceApply || stateChanged) {
             std::wstring err;
             if (!eapo_.applyBypass(isEn, err)) lastErrorText_ = err;
             else lastErrorText_.clear();
@@ -2255,12 +2647,12 @@ HICON TrayApp::buildStatusIcon(EqSwitchMode activeEqVisual, bool isMicRunning) {
 
     if (bits) {
         auto* px = reinterpret_cast<uint32_t*>(bits);
-        uint32_t bg = 0xFF1F8A9Eu;
+        uint32_t bg = 0xFF0284DAu;
         if (activeEqVisual == EqSwitchMode::Off) bg = 0xFF6B7280u;
-        else if (activeEqVisual == EqSwitchMode::ForceGame) bg = 0xFFE8532Au;
+        else if (activeEqVisual == EqSwitchMode::ForceGame) bg = 0xFFF1610Eu;
 
         const uint32_t fg = 0xFFFFFFFFu;
-        const uint32_t micDot = 0xFF34E067u;
+        const uint32_t micDot = 0xFF22C55Eu;
         const float cx = 15.5f, cy = 15.5f;
         for (int y = 0; y < size; ++y) {
             for (int x = 0; x < size; ++x) {
@@ -2415,9 +2807,8 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_GETMINMAXINFO: {
             auto* mmi = reinterpret_cast<MINMAXINFO*>(lParam);
-            float scale = static_cast<float>(dpi_) / 96.0f;
-            mmi->ptMinTrackSize.x = static_cast<LONG>(980.0f * scale);
-            mmi->ptMinTrackSize.y = static_cast<LONG>(620.0f * scale);
+            mmi->ptMinTrackSize.x = static_cast<LONG>(std::round(960.0f * uiScale_));
+            mmi->ptMinTrackSize.y = static_cast<LONG>(std::round(600.0f * uiScale_));
             return 0;
         }
 

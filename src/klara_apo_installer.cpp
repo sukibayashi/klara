@@ -349,61 +349,108 @@ bool restoreFxProperties(HKEY hFxKey, const std::wstring& backupFile) {
     return true;
 }
 
-bool stopAudioService() {
-    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-    if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"Audiosrv", SERVICE_STOP | SERVICE_QUERY_STATUS);
-    if (!svc) {
-        CloseServiceHandle(scm);
-        return false;
-    }
+struct AudioServiceRestartContext {
+    std::vector<std::wstring> stoppedDependents;
+};
 
+bool stopSingleService(SC_HANDLE scm, const wchar_t* svcName, int maxWaitMs = 8000) {
+    SC_HANDLE svc = OpenServiceW(scm, svcName, SERVICE_STOP | SERVICE_QUERY_STATUS);
+    if (!svc) return false;
     SERVICE_STATUS_PROCESS ssp{};
     DWORD needed = 0;
+    bool stopped = false;
     if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed)) {
-        if (ssp.dwCurrentState != SERVICE_STOPPED) {
+        if (ssp.dwCurrentState == SERVICE_STOPPED) {
+            stopped = true;
+        } else {
             SERVICE_STATUS st{};
             ControlService(svc, SERVICE_CONTROL_STOP, &st);
-            for (int i = 0; i < 40; ++i) {
+            const int loops = maxWaitMs / 150;
+            for (int i = 0; i < loops; ++i) {
                 Sleep(150);
                 if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed) &&
                     ssp.dwCurrentState == SERVICE_STOPPED) {
+                    stopped = true;
                     break;
                 }
             }
         }
     }
-
-    bool stopped = (ssp.dwCurrentState == SERVICE_STOPPED);
     CloseServiceHandle(svc);
-    CloseServiceHandle(scm);
-    // Give audiodg.exe a brief moment to release DLL handles cleanly
-    Sleep(250);
     return stopped;
 }
 
-bool startAudioService() {
-    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
-    if (!scm) return false;
-    SC_HANDLE svc = OpenServiceW(scm, L"Audiosrv", SERVICE_START | SERVICE_QUERY_STATUS);
+bool startSingleService(SC_HANDLE scm, const wchar_t* svcName, int maxWaitMs = 8000) {
+    SC_HANDLE svc = OpenServiceW(scm, svcName, SERVICE_START | SERVICE_QUERY_STATUS);
+    if (!svc) return false;
+    StartServiceW(svc, 0, nullptr);
+    SERVICE_STATUS_PROCESS ssp{};
+    DWORD needed = 0;
+    bool running = false;
+    const int loops = maxWaitMs / 150;
+    for (int i = 0; i < loops; ++i) {
+        Sleep(150);
+        if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed) &&
+            ssp.dwCurrentState == SERVICE_RUNNING) {
+            running = true;
+            break;
+        }
+    }
+    CloseServiceHandle(svc);
+    return running;
+}
+
+bool stopAudioService(AudioServiceRestartContext& ctx, std::wostringstream& log) {
+    ctx.stoppedDependents.clear();
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT | SC_MANAGER_ENUMERATE_SERVICE);
+    if (!scm) {
+        log << L"WARN: OpenSCManagerW failed err=" << GetLastError() << L"\n";
+        return false;
+    }
+
+    SC_HANDLE svc = OpenServiceW(scm, L"Audiosrv", SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_ENUMERATE_DEPENDENTS);
     if (!svc) {
+        log << L"WARN: OpenService(Audiosrv) failed err=" << GetLastError() << L"\n";
         CloseServiceHandle(scm);
         return false;
     }
 
-    StartServiceW(svc, 0, nullptr);
-    SERVICE_STATUS_PROCESS ssp{};
-    DWORD needed = 0;
-    for (int i = 0; i < 40; ++i) {
-        Sleep(150);
-        if (QueryServiceStatusEx(svc, SC_STATUS_PROCESS_INFO, reinterpret_cast<LPBYTE>(&ssp), sizeof(ssp), &needed) &&
-            ssp.dwCurrentState == SERVICE_RUNNING) {
-            break;
+    // Stop all running dependent services (e.g. RtkAudioUniversalService, AarSvc_*)
+    // so ControlService(Audiosrv, STOP) succeeds instead of ERROR_DEPENDENT_SERVICES_RUNNING!
+    DWORD bytesNeeded = 0;
+    DWORD svcCount = 0;
+    EnumDependentServicesW(svc, SERVICE_ACTIVE, nullptr, 0, &bytesNeeded, &svcCount);
+    if (bytesNeeded > 0) {
+        std::vector<BYTE> buf(bytesNeeded);
+        auto* deps = reinterpret_cast<LPENUM_SERVICE_STATUSW>(buf.data());
+        if (EnumDependentServicesW(svc, SERVICE_ACTIVE, deps, bytesNeeded, &bytesNeeded, &svcCount)) {
+            for (DWORD i = 0; i < svcCount; ++i) {
+                std::wstring depName = deps[i].lpServiceName;
+                log << L"Stopping dependent service: " << depName << L"\n";
+                if (stopSingleService(scm, depName.c_str(), 5000)) {
+                    ctx.stoppedDependents.push_back(depName);
+                }
+            }
         }
     }
-
-    bool running = (ssp.dwCurrentState == SERVICE_RUNNING);
     CloseServiceHandle(svc);
+
+    bool stopped = stopSingleService(scm, L"Audiosrv", 8000);
+    log << L"Audiosrv stopped=" << (stopped ? 1 : 0) << L"\n";
+    CloseServiceHandle(scm);
+
+    Sleep(350);
+    return stopped;
+}
+
+bool startAudioService(const AudioServiceRestartContext& ctx, std::wostringstream& log) {
+    SC_HANDLE scm = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    if (!scm) return false;
+    bool running = startSingleService(scm, L"Audiosrv", 8000);
+    log << L"Audiosrv started=" << (running ? 1 : 0) << L"\n";
+    for (const auto& dep : ctx.stoppedDependents) {
+        startSingleService(scm, dep.c_str(), 3000);
+    }
     CloseServiceHandle(scm);
     return running;
 }
@@ -721,47 +768,42 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
         log << L"WARN: Failed to set ACLs on ProgramData\\Klara (continuing)\n";
     }
 
-    // Stop AudioSrv so audiodg.exe releases any old KlaraAPO.dll handle and reloads cleanly afterwards
-    log << L"Stopping Audiosrv...\n";
-    stopAudioService();
+    // Stop AudioSrv + dependent services so audiodg.exe cleanly reloads FxProperties & DLL
+    AudioServiceRestartContext svcCtx;
+    log << L"Stopping Audiosrv and dependents...\n";
+    stopAudioService(svcCtx, log);
 
     // Copy KlaraAPO.dll to C:\ProgramData\Klara\KlaraAPO.dll
     fs::path dstDll(klara_apo::kInstalledDllPath);
     if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
-        // Fallback: rename locked file and retry
         fs::path oldDll = dstDll;
         oldDll += L".old";
         fs::remove(oldDll, ec);
         fs::rename(dstDll, oldDll, ec);
         if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
             log << L"ERROR: Failed to copy KlaraAPO.dll: " << ConfigStore::utf8ToWide(ec.message()) << L"\n";
-            startAudioService();
+            startAudioService(svcCtx, log);
             saveLog();
             return false;
         }
     }
-    // Re-apply permissions to ensure copied DLL inherits LOCAL SERVICE + ALL APPLICATION PACKAGES Read/Exec
     configureProgramDataPermissions(klara_apo::kProgramDataDir);
 
-    // Register COM CLSID + AudioProcessingObjects
     if (!registerKlaraApoComAndAudioEngine(klara_apo::kInstalledDllPath)) {
         log << L"ERROR: Failed to register COM/APO registry keys.\n";
-        startAudioService();
+        startAudioService(svcCtx, log);
         saveLog();
         return false;
     }
 
-    // Ensure initial live_eq.txt exists (bypass by default until Klara writes active profile)
     if (!fs::exists(klara_apo::kLiveEqPath, ec)) {
         std::ofstream f(klara_apo::kLiveEqPath, std::ios::binary | std::ios::trunc);
         f << "# KlaraAPO Initial Live EQ\r\n";
     }
 
-    // Attach KlaraAPO to target endpoint FxProperties
     std::wstring epKeyPath = std::wstring(kRenderRegBase) + endpointGuid;
     std::wstring fxKeyPath = epKeyPath + L"\\FxProperties";
 
-    // Create FxProperties key if absent (some basic USB DACs don't have it until an APO is installed)
     takeRegistryKeyOwnership(HKEY_LOCAL_MACHINE, epKeyPath);
     HKEY hFx = nullptr;
     LONG rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, fxKeyPath.c_str(), 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &hFx, nullptr);
@@ -771,72 +813,85 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     }
     if (rc != ERROR_SUCCESS || !hFx) {
         log << L"ERROR: Failed to open FxProperties for " << endpointGuid << L" (err=" << rc << L")\n";
-        startAudioService();
+        startAudioService(svcCtx, log);
         saveLog();
         return false;
     }
 
-    // Backup original FxProperties BEFORE any modification!
     std::wstring bakPath = std::wstring(klara_apo::kBackupDir) + L"\\" + endpointGuid + L".fxbin";
     if (!backupFxProperties(hFx, bakPath)) {
         log << L"ERROR: Failed to back up original FxProperties.\n";
         RegCloseKey(hFx);
-        startAudioService();
+        startAudioService(svcCtx, log);
         saveLog();
         return false;
     }
 
-    // Remove conflicting legacy LFX/GFX (,1 and ,2) so modern Windows 10/11 EFX pipeline activates cleanly!
-    RegDeleteValueW(hFx, kPropLfx);
-    RegDeleteValueW(hFx, kPropGfx);
+    // Smart pipeline selection:
+    // - OEM SFX/MFX endpoints (Realtek UAD / Sound Blaster): modern EFX (,7 / ,15) preserves OEM effects.
+    // - USB DAC / WDM endpoints without OEM SFX/MFX (Focusrite Scarlett): universal Post-Mix GFX (,2)
+    //   guarantees audiodg.exe loads KlaraAPO immediately across all Windows 10/11 builds!
+    const bool hasOemSfxMfx =
+        !readRegMultiSz(hFx, kPropSfx).empty() ||
+        !readRegMultiSz(hFx, kPropMfx).empty() ||
+        !readRegMultiSz(hFx, L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},13").empty() ||
+        !readRegMultiSz(hFx, L"{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},14").empty();
 
-    // Preserve any existing OEM EFX via CompositeFX (,15), or write clean single EFX (,7)
-    auto existingCompEfx = readRegMultiSz(hFx, kPropCompositeEfx);
-    auto existingSingleEfx = readRegMultiSz(hFx, kPropEfx);
+    if (hasOemSfxMfx) {
+        log << L"Pipeline mode: Modern EFX (preserving OEM SFX/MFX)\n";
+        RegDeleteValueW(hFx, kPropLfx);
+        RegDeleteValueW(hFx, kPropGfx);
 
-    if (!existingCompEfx.empty()) {
-        bool already = false;
-        for (const auto& c : existingCompEfx) {
-            if (iequalsW(c, klara_apo::kClsidStr)) already = true;
+        auto existingCompEfx = readRegMultiSz(hFx, kPropCompositeEfx);
+        auto existingSingleEfx = readRegMultiSz(hFx, kPropEfx);
+
+        if (!existingCompEfx.empty()) {
+            bool already = false;
+            for (const auto& c : existingCompEfx) {
+                if (iequalsW(c, klara_apo::kClsidStr)) already = true;
+            }
+            if (!already) existingCompEfx.push_back(klara_apo::kClsidStr);
+            writeRegMultiSz(hFx, kPropCompositeEfx, existingCompEfx);
+            RegDeleteValueW(hFx, kPropEfx);
+        } else if (!existingSingleEfx.empty() &&
+                   !iequalsW(existingSingleEfx[0], klara_apo::kClsidStr) &&
+                   !iequalsW(existingSingleEfx[0], klara_apo::kEapoPreMixClsid) &&
+                   !iequalsW(existingSingleEfx[0], klara_apo::kEapoPostMixClsid)) {
+            std::vector<std::wstring> chain = {existingSingleEfx[0], klara_apo::kClsidStr};
+            writeRegMultiSz(hFx, kPropCompositeEfx, chain);
+            RegDeleteValueW(hFx, kPropEfx);
+        } else {
+            writeRegSz(hFx, kPropEfx, klara_apo::kClsidStr);
         }
-        if (!already) existingCompEfx.push_back(klara_apo::kClsidStr);
-        writeRegMultiSz(hFx, kPropCompositeEfx, existingCompEfx);
-        RegDeleteValueW(hFx, kPropEfx);
-    } else if (!existingSingleEfx.empty() &&
-               !iequalsW(existingSingleEfx[0], klara_apo::kClsidStr) &&
-               !iequalsW(existingSingleEfx[0], klara_apo::kEapoPreMixClsid) &&
-               !iequalsW(existingSingleEfx[0], klara_apo::kEapoPostMixClsid)) {
-        // Chain OEM EFX + KlaraAPO via CompositeFX!
-        std::vector<std::wstring> chain = {existingSingleEfx[0], klara_apo::kClsidStr};
-        writeRegMultiSz(hFx, kPropCompositeEfx, chain);
-        RegDeleteValueW(hFx, kPropEfx);
+
+        auto efxModes = readRegMultiSz(hFx, kPropEfxModes);
+        bool hasDefaultMode = false;
+        for (const auto& m : efxModes) {
+            if (iequalsW(m, klara_apo::kModeDefaultGuid)) hasDefaultMode = true;
+        }
+        if (!hasDefaultMode) {
+            efxModes.push_back(klara_apo::kModeDefaultGuid);
+            writeRegMultiSz(hFx, kPropEfxModes, efxModes);
+        }
     } else {
-        writeRegSz(hFx, kPropEfx, klara_apo::kClsidStr);
+        log << L"Pipeline mode: Universal Post-Mix GFX (,2) for USB/WDM endpoint\n";
+        RegDeleteValueW(hFx, kPropEfx);
+        RegDeleteValueW(hFx, kPropCompositeEfx);
+        RegDeleteValueW(hFx, kPropLfx);
+        writeRegSz(hFx, kPropGfx, klara_apo::kClsidStr);
     }
 
-    // Declare EFX supports AUDIO_SIGNALPROCESSINGMODE_DEFAULT
-    auto efxModes = readRegMultiSz(hFx, kPropEfxModes);
-    bool hasDefaultMode = false;
-    for (const auto& m : efxModes) {
-        if (iequalsW(m, klara_apo::kModeDefaultGuid)) hasDefaultMode = true;
-    }
-    if (!hasDefaultMode) {
-        efxModes.push_back(klara_apo::kModeDefaultGuid);
-        writeRegMultiSz(hFx, kPropEfxModes, efxModes);
-    }
-
-    // Ensure Windows Audio Enhancements are NOT disabled on this endpoint
     DWORD disableSysFx = 0;
     RegSetValueExW(hFx, kPropDisableSysFx, 0, REG_DWORD,
                    reinterpret_cast<const BYTE*>(&disableSysFx), sizeof(DWORD));
 
     RegCloseKey(hFx);
 
-    // Clear stale status file so audiodg writes a fresh heartbeat
     fs::remove(klara_apo::kStatusPath, ec);
+    fs::remove(std::wstring(klara_apo::kProgramDataDir) + L"\\apo_debug.log", ec);
 
-    log << L"Starting Audiosrv...\n";
-    bool started = startAudioService();
+    log << L"Starting Audiosrv and dependents...\n";
+    bool started = startAudioService(svcCtx, log);
     log << L"Install complete for " << endpointGuid << L" (Audiosrv running=" << (started ? 1 : 0) << L")\n";
     saveLog();
     return started;
@@ -873,8 +928,9 @@ bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGui
         targetGuids.push_back(endpointGuidOrAll);
     }
 
-    log << L"Stopping Audiosrv...\n";
-    stopAudioService();
+    AudioServiceRestartContext svcCtx;
+    log << L"Stopping Audiosrv and dependents...\n";
+    stopAudioService(svcCtx, log);
 
     auto uninstallOne = [&](const std::wstring& guid) {
         std::wstring fxKeyPath = std::wstring(kRenderRegBase) + guid + L"\\FxProperties";
@@ -901,6 +957,10 @@ bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGui
             auto single = readRegMultiSz(hFx, kPropEfx);
             if (!single.empty() && iequalsW(single[0], klara_apo::kClsidStr)) {
                 RegDeleteValueW(hFx, kPropEfx);
+            }
+            auto gfx = readRegMultiSz(hFx, kPropGfx);
+            if (!gfx.empty() && iequalsW(gfx[0], klara_apo::kClsidStr)) {
+                RegDeleteValueW(hFx, kPropGfx);
             }
             log << L"Removed KlaraAPO entries from " << guid << L"\n";
         }
@@ -935,8 +995,8 @@ bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGui
         log << L"Unregistered KlaraAPO COM & removed DLL.\n";
     }
 
-    log << L"Starting Audiosrv...\n";
-    bool started = startAudioService();
+    log << L"Starting Audiosrv and dependents...\n";
+    bool started = startAudioService(svcCtx, log);
     saveLog();
     return started;
 }

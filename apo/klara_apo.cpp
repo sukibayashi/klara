@@ -119,12 +119,20 @@ public:
         return S_OK;
     }
 
+    void appendDebugLog(const char* msg) {
+        std::ofstream lf("C:\\ProgramData\\Klara\\apo_debug.log", std::ios::binary | std::ios::app);
+        if (lf.is_open()) {
+            lf << "[pid=" << GetCurrentProcessId() << "] " << msg << "\n";
+        }
+    }
+
     HRESULT STDMETHODCALLTYPE Initialize(UINT32 cbDataSize, BYTE* pbyData) override {
         if (initialized_) return APOERR_ALREADY_INITIALIZED;
         if (!pbyData || cbDataSize < sizeof(APOInitBaseStruct)) return E_INVALIDARG;
 
         const auto* base = reinterpret_cast<const APOInitBaseStruct*>(pbyData);
         if (!IsEqualCLSID(base->clsid, klara_apo::CLSID_KlaraAPO)) {
+            appendDebugLog("Initialize: invalid CLSID");
             return APOERR_INVALID_APO_CLSID;
         }
 
@@ -135,6 +143,10 @@ public:
         }
 
         initialized_ = true;
+
+        char dbg[128];
+        std::snprintf(dbg, sizeof(dbg), "Initialize OK cb=%u discoveryOnly=%d", cbDataSize, discoveryOnly ? 1 : 0);
+        appendDebugLog(dbg);
 
         if (!discoveryOnly) {
             dsp_.loadFromFile(klara_apo::kLiveEqPath);
@@ -197,6 +209,11 @@ public:
         dsp_.configureFormat(sampleRate_, static_cast<int>(channels_));
         dsp_.loadFromFile(klara_apo::kLiveEqPath);
         locked_ = true;
+
+        char dbg[128];
+        std::snprintf(dbg, sizeof(dbg), "LockForProcess OK fs=%.0f ch=%u filters=%d bypass=%d",
+                      sampleRate_, channels_, dsp_.activeFilterCount(), dsp_.isBypassed() ? 1 : 0);
+        appendDebugLog(dbg);
 
         writeStatusFile(true);
         return S_OK;

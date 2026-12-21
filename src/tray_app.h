@@ -20,6 +20,13 @@ struct ID3D11RenderTargetView;
 
 namespace audiohub {
 
+enum class NavTab : int {
+    EqStudio = 0,
+    MicStudio = 1,
+    GameAutoSwitch = 2,
+    EngineSettings = 3
+};
+
 class TrayApp {
 public:
     explicit TrayApp(HINSTANCE hInstance);
@@ -34,7 +41,7 @@ private:
     static LRESULT CALLBACK staticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    // DirectX 11 + ImGui lifecycle
+    // DirectX 11 (4x MSAA) + ImGui lifecycle
     bool createDeviceD3D();
     void cleanupDeviceD3D();
     void createRenderTarget();
@@ -43,21 +50,28 @@ private:
     void applyWindowTitlebarTheme();
     void renderFrame();
 
-    // UI Panels
-    void drawTopHeader();
-    void drawLeftEqPane(float paneWidth, float paneHeight);
-    void drawRightMicPane(float paneWidth, float paneHeight);
+    // DPI pixel helper
+    float S(float px) const { return px * uiScale_; }
+
+    // 4-Page Modern Sidebar Layout
+    void drawSidebar(float width, float height);
+    void drawEqStudioPage(float width, float height);
+    void drawMicStudioPage(float width, float height);
+    void drawGameAutoSwitchPage(float width, float height);
+    void drawEngineSettingsPage(float width, float height);
+
+    // Embedded Modals
     void drawCalibWizardModal();
     void drawWindowPickerModal();
     void drawSaveAsEqModal();
-    void drawApoEngineModal();
 
-    // EQ editor helpers
-    void refreshApoStatus();
+    // EQ editor & APO helpers
     void loadProfileIntoEditor(const std::wstring& fileName);
     void livePreviewEditorEq();
     void saveEditorEq(const std::wstring& targetName);
     void deleteEditorEq();
+    void refreshApoStatus();
+    void runApoAction(bool isInstall, const std::wstring& targetGuid);
 
     // Core app logic
     void refreshEqProfiles();
@@ -81,6 +95,7 @@ private:
     HINSTANCE hInstance_ = nullptr;
     HWND hwnd_ = nullptr;
     UINT dpi_ = 96;
+    float uiScale_ = 1.0f;
     UINT resizeWidth_ = 0;
     UINT resizeHeight_ = 0;
     bool quitRequested_ = false;
@@ -97,6 +112,10 @@ private:
     bool trayAdded_ = false;
     HICON currentIcon_ = nullptr;
     UINT taskbarCreatedMsg_ = 0;
+
+    // Navigation & Theme
+    NavTab activeTab_ = NavTab::EqStudio;
+    bool themeDirty_ = false;
 
     // Core subsystems
     AppConfig config_;
@@ -123,6 +142,10 @@ private:
     ULONGLONG lastLiveApplyTick_ = 0;
     int draggingGraphBand_ = -1;
 
+    // APO live status & endpoints
+    KlaraApoLiveStatus apoStatus_{};
+    std::vector<RenderEndpointInfo> apoEndpoints_;
+
     // Modal popup states
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
@@ -140,11 +163,6 @@ private:
 
     std::string noticePopupText_;
     bool openNoticeModal_ = false;
-
-    bool openApoModal_ = false;
-    KlaraApoLiveStatus apoStatus_{};
-    std::vector<RenderEndpointInfo> apoEndpoints_;
-    bool themeDirty_ = false;
 
     bool autoRunEnabled_ = false;
 };
