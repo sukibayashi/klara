@@ -1,0 +1,19 @@
+# Build artifacts
+build/
+*.exe
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+
+# Large optional DeepFilterNet3 binary (48MB, download via scripts/download_deepfilter.ps1 or GitHub Releases)
+deep_filter_ladspa.dll
+
+# IDE & OS temporary files
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
