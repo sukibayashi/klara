@@ -20,13 +20,6 @@ struct ID3D11RenderTargetView;
 
 namespace audiohub {
 
-enum class NavTab : int {
-    EqStudio = 0,
-    MicStudio = 1,
-    GameAutoSwitch = 2,
-    EngineSettings = 3
-};
-
 class TrayApp {
 public:
     explicit TrayApp(HINSTANCE hInstance);
@@ -50,17 +43,16 @@ private:
     void applyWindowTitlebarTheme();
     void renderFrame();
 
-    // DPI pixel helper
     float S(float px) const { return px * uiScale_; }
 
-    // 4-Page Modern Sidebar Layout
-    void drawSidebar(float width, float height);
-    void drawEqStudioPage(float width, float height);
-    void drawMicStudioPage(float width, float height);
-    void drawGameAutoSwitchPage(float width, float height);
-    void drawEngineSettingsPage(float width, float height);
+    // Single-Screen Horizontal Dual-Pane Layout (Left: EQ Studio, Right: Mic Studio)
+    void drawTopHeader(float width);
+    void drawLeftEqPane(float width, float height);
+    void drawRightMicPane(float width, float height);
 
-    // Embedded Modals
+    // Clean Modals (Apo Engine Manager, Game Auto-Switch Manager, Calibration, Window Picker, Save As)
+    void drawApoEngineModal();
+    void drawGameManagerModal();
     void drawCalibWizardModal();
     void drawWindowPickerModal();
     void drawSaveAsEqModal();
@@ -113,8 +105,6 @@ private:
     HICON currentIcon_ = nullptr;
     UINT taskbarCreatedMsg_ = 0;
 
-    // Navigation & Theme
-    NavTab activeTab_ = NavTab::EqStudio;
     bool themeDirty_ = false;
 
     // Core subsystems
@@ -147,6 +137,9 @@ private:
     std::vector<RenderEndpointInfo> apoEndpoints_;
 
     // Modal popup states
+    bool openApoModal_ = false;
+    bool openGameModal_ = false;
+
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
     CalibPhase calibUiPhase_ = CalibPhase::Idle;

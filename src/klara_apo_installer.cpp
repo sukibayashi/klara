@@ -4,6 +4,7 @@
 
 #include <windows.h>
 #include <aclapi.h>
+#include <audioenginebaseapo.h>
 #include <mmdeviceapi.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <sddl.h>
@@ -455,14 +456,13 @@ bool startAudioService(const AudioServiceRestartContext& ctx, std::wostringstrea
     return running;
 }
 
-bool registerKlaraApoComAndAudioEngine(const std::wstring& dllPath) {
-    // 1. HKLM\SOFTWARE\Classes\CLSID\{CLSID}
-    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr;
+bool registerOneKlaraClsid(const CLSID& clsid, const wchar_t* clsidStr, const wchar_t* friendlyName, const std::wstring& dllPath) {
+    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + clsidStr;
     HKEY hKey = nullptr;
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
         return false;
     }
-    writeRegSz(hKey, nullptr, klara_apo::kFriendlyName);
+    writeRegSz(hKey, nullptr, friendlyName);
 
     HKEY hInproc = nullptr;
     if (RegCreateKeyExW(hKey, L"InprocServer32", 0, nullptr, 0, KEY_WRITE, nullptr, &hInproc, nullptr) != ERROR_SUCCESS) {
@@ -474,36 +474,38 @@ bool registerKlaraApoComAndAudioEngine(const std::wstring& dllPath) {
     RegCloseKey(hInproc);
     RegCloseKey(hKey);
 
-    // 2. HKLM\SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\{CLSID}
-    std::wstring apoKey = std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr;
-    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, apoKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr) != ERROR_SUCCESS) {
-        return false;
-    }
-    auto setDw = [&](const wchar_t* name, DWORD v) {
-        RegSetValueExW(hKey, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&v), sizeof(DWORD));
-    };
+    // Call official Windows Audio Engine RegisterAPO() (exact same API Equalizer APO uses!)
+    APO_REG_PROPERTIES reg{};
+    reg.clsid = clsid;
+    reg.Flags = static_cast<APO_FLAG>(APO_FLAG_INPLACE | APO_FLAG_FRAMESPERSECOND_MUST_MATCH | APO_FLAG_BITSPERSAMPLE_MUST_MATCH);
+    wcscpy_s(reg.szFriendlyName, friendlyName);
+    wcscpy_s(reg.szCopyrightInfo, klara_apo::kCopyright);
+    reg.u32MajorVersion = 1;
+    reg.u32MinorVersion = 0;
+    reg.u32MinInputConnections = 1;
+    reg.u32MaxInputConnections = 1;
+    reg.u32MinOutputConnections = 1;
+    reg.u32MaxOutputConnections = 1;
+    reg.u32MaxInstances = 0xFFFFFFFF;
+    reg.u32NumAPOInterfaces = 1;
+    reg.iidAPOInterfaceList[0] = __uuidof(IAudioProcessingObject);
+    HRESULT hr = RegisterAPO(&reg);
+    return SUCCEEDED(hr);
+}
 
-    writeRegSz(hKey, L"FriendlyName", klara_apo::kFriendlyName);
-    writeRegSz(hKey, L"Copyright", klara_apo::kCopyright);
-    setDw(L"MajorVersion", 1);
-    setDw(L"MinorVersion", 0);
-    setDw(L"Flags", 15); // INPLACE | SAMPLESPERFRAME | FRAMESPERSECOND | BITSPERSAMPLE
-    setDw(L"MinInputConnections", 1);
-    setDw(L"MaxInputConnections", 1);
-    setDw(L"MinOutputConnections", 1);
-    setDw(L"MaxOutputConnections", 1);
-    setDw(L"MaxInstances", 0xFFFFFFFF);
-    setDw(L"NumAPOInterfaces", 1);
-    writeRegSz(hKey, L"APOInterface0", L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}");
-    RegCloseKey(hKey);
-    return true;
+bool registerKlaraApoComAndAudioEngine(const std::wstring& dllPath) {
+    bool ok1 = registerOneKlaraClsid(klara_apo::CLSID_KlaraAPO, klara_apo::kClsidStr, klara_apo::kFriendlyName, dllPath);
+    bool ok2 = registerOneKlaraClsid(klara_apo::CLSID_KlaraAPO_PreMix, klara_apo::kPreMixClsidStr, klara_apo::kPreMixFriendlyName, dllPath);
+    return ok1 && ok2;
 }
 
 void unregisterKlaraApoComAndAudioEngine() {
-    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr;
-    std::wstring apoKey = std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr;
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, clsidKey.c_str());
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, apoKey.c_str());
+    UnregisterAPO(klara_apo::CLSID_KlaraAPO);
+    UnregisterAPO(klara_apo::CLSID_KlaraAPO_PreMix);
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr).c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kPreMixClsidStr).c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr).c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kPreMixClsidStr).c_str());
 }
 
 } // namespace
@@ -752,6 +754,7 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     };
 
     std::error_code ec;
+    fs::create_directories(klara_apo::kInstallDir, ec);
     fs::create_directories(klara_apo::kProgramDataDir, ec);
     fs::create_directories(klara_apo::kBackupDir, ec);
 
@@ -763,7 +766,7 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
         return false;
     }
 
-    // Configure folder ACLs for Users + LOCAL SERVICE + ALL APPLICATION PACKAGES
+    // Configure ProgramData\Klara ACLs (for live_eq.txt & apo_status.txt ONLY — DLL lives in read-only Program Files!)
     if (!configureProgramDataPermissions(klara_apo::kProgramDataDir)) {
         log << L"WARN: Failed to set ACLs on ProgramData\\Klara (continuing)\n";
     }
@@ -773,7 +776,11 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     log << L"Stopping Audiosrv and dependents...\n";
     stopAudioService(svcCtx, log);
 
-    // Copy KlaraAPO.dll to C:\ProgramData\Klara\KlaraAPO.dll
+    // Clean up any legacy ProgramData DLL copy from v1.1.10/v1.2.0
+    fs::remove(std::wstring(klara_apo::kProgramDataDir) + L"\\KlaraAPO.dll", ec);
+
+    // Copy KlaraAPO.dll to trusted read-only C:\Program Files\Klara\KlaraAPO.dll
+    // (Inherits SYSTEM:F, Admins:F, Users:RX, ALL APPLICATION PACKAGES:RX, ALL RESTRICTED APPLICATION PACKAGES:RX)
     fs::path dstDll(klara_apo::kInstalledDllPath);
     if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
         fs::path oldDll = dstDll;
@@ -781,16 +788,16 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
         fs::remove(oldDll, ec);
         fs::rename(dstDll, oldDll, ec);
         if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
-            log << L"ERROR: Failed to copy KlaraAPO.dll: " << ConfigStore::utf8ToWide(ec.message()) << L"\n";
+            log << L"ERROR: Failed to copy KlaraAPO.dll to Program Files: " << ConfigStore::utf8ToWide(ec.message()) << L"\n";
             startAudioService(svcCtx, log);
             saveLog();
             return false;
         }
     }
-    configureProgramDataPermissions(klara_apo::kProgramDataDir);
+    log << L"Installed trusted DLL: " << dstDll.wstring() << L"\n";
 
     if (!registerKlaraApoComAndAudioEngine(klara_apo::kInstalledDllPath)) {
-        log << L"ERROR: Failed to register COM/APO registry keys.\n";
+        log << L"ERROR: Failed to register COM/APO via RegisterAPO().\n";
         startAudioService(svcCtx, log);
         saveLog();
         return false;
@@ -874,10 +881,10 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
             writeRegMultiSz(hFx, kPropEfxModes, efxModes);
         }
     } else {
-        log << L"Pipeline mode: Universal Post-Mix GFX (,2) for USB/WDM endpoint\n";
+        log << L"Pipeline mode: Paired PreMix (,1) + PostMix GFX (,2) matching Equalizer APO on USB/WDM\n";
         RegDeleteValueW(hFx, kPropEfx);
         RegDeleteValueW(hFx, kPropCompositeEfx);
-        RegDeleteValueW(hFx, kPropLfx);
+        writeRegSz(hFx, kPropLfx, klara_apo::kPreMixClsidStr);
         writeRegSz(hFx, kPropGfx, klara_apo::kClsidStr);
     }
 
@@ -961,6 +968,10 @@ bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGui
             auto gfx = readRegMultiSz(hFx, kPropGfx);
             if (!gfx.empty() && iequalsW(gfx[0], klara_apo::kClsidStr)) {
                 RegDeleteValueW(hFx, kPropGfx);
+            }
+            auto lfx = readRegMultiSz(hFx, kPropLfx);
+            if (!lfx.empty() && iequalsW(lfx[0], klara_apo::kPreMixClsidStr)) {
+                RegDeleteValueW(hFx, kPropLfx);
             }
             log << L"Removed KlaraAPO entries from " << guid << L"\n";
         }

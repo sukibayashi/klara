@@ -14,17 +14,26 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <string>
 
 namespace {
 
 HMODULE gModule = nullptr;
 std::atomic<long> gDllRefCount{0};
 
+// Exact match to Equalizer APO Flags = 13:
+// APO_FLAG_INPLACE (1) | APO_FLAG_FRAMESPERSECOND_MUST_MATCH (4) | APO_FLAG_BITSPERSAMPLE_MUST_MATCH (8)
 constexpr APO_FLAG kKlaraApoFlags = static_cast<APO_FLAG>(
     APO_FLAG_INPLACE |
-    APO_FLAG_SAMPLESPERFRAME_MUST_MATCH |
     APO_FLAG_FRAMESPERSECOND_MUST_MATCH |
     APO_FLAG_BITSPERSAMPLE_MUST_MATCH);
+
+void appendApoDebug(const char* msg) {
+    std::ofstream lf(klara_apo::kDebugLogPath, std::ios::binary | std::ios::app);
+    if (lf.is_open()) {
+        lf << "[pid=" << GetCurrentProcessId() << "] " << msg << "\n";
+    }
+}
 
 bool isFloat32Format(const UNCOMPRESSEDAUDIOFORMAT& fmt) {
     return IsEqualGUID(fmt.guidFormatType, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) &&
@@ -38,7 +47,8 @@ class KlaraApoObject final
       public IAudioProcessingObjectConfiguration,
       public IAudioSystemEffects2 {
 public:
-    KlaraApoObject() {
+    explicit KlaraApoObject(bool isPreMixPassThru)
+        : isPreMix_(isPreMixPassThru) {
         gDllRefCount.fetch_add(1, std::memory_order_relaxed);
     }
 
@@ -85,13 +95,13 @@ public:
 
     // --- IAudioProcessingObject ---
     HRESULT STDMETHODCALLTYPE Reset() override {
-        dsp_.resetState();
+        if (!isPreMix_) dsp_.resetState();
         return S_OK;
     }
 
     HRESULT STDMETHODCALLTYPE GetLatency(HNSTIME* pTime) override {
         if (!pTime) return E_POINTER;
-        *pTime = 0; // Zero added algorithmic latency (IIR biquads)
+        *pTime = 0;
         return S_OK;
     }
 
@@ -101,9 +111,9 @@ public:
         if (!props) return E_OUTOFMEMORY;
         std::memset(props, 0, sizeof(APO_REG_PROPERTIES));
 
-        props->clsid = klara_apo::CLSID_KlaraAPO;
+        props->clsid = isPreMix_ ? klara_apo::CLSID_KlaraAPO_PreMix : klara_apo::CLSID_KlaraAPO;
         props->Flags = kKlaraApoFlags;
-        wcscpy_s(props->szFriendlyName, klara_apo::kFriendlyName);
+        wcscpy_s(props->szFriendlyName, isPreMix_ ? klara_apo::kPreMixFriendlyName : klara_apo::kFriendlyName);
         wcscpy_s(props->szCopyrightInfo, klara_apo::kCopyright);
         props->u32MajorVersion = 1;
         props->u32MinorVersion = 0;
@@ -119,20 +129,14 @@ public:
         return S_OK;
     }
 
-    void appendDebugLog(const char* msg) {
-        std::ofstream lf("C:\\ProgramData\\Klara\\apo_debug.log", std::ios::binary | std::ios::app);
-        if (lf.is_open()) {
-            lf << "[pid=" << GetCurrentProcessId() << "] " << msg << "\n";
-        }
-    }
-
     HRESULT STDMETHODCALLTYPE Initialize(UINT32 cbDataSize, BYTE* pbyData) override {
         if (initialized_) return APOERR_ALREADY_INITIALIZED;
         if (!pbyData || cbDataSize < sizeof(APOInitBaseStruct)) return E_INVALIDARG;
 
         const auto* base = reinterpret_cast<const APOInitBaseStruct*>(pbyData);
-        if (!IsEqualCLSID(base->clsid, klara_apo::CLSID_KlaraAPO)) {
-            appendDebugLog("Initialize: invalid CLSID");
+        const CLSID expected = isPreMix_ ? klara_apo::CLSID_KlaraAPO_PreMix : klara_apo::CLSID_KlaraAPO;
+        if (!IsEqualCLSID(base->clsid, expected)) {
+            appendApoDebug("Initialize: invalid CLSID");
             return APOERR_INVALID_APO_CLSID;
         }
 
@@ -144,11 +148,12 @@ public:
 
         initialized_ = true;
 
-        char dbg[128];
-        std::snprintf(dbg, sizeof(dbg), "Initialize OK cb=%u discoveryOnly=%d", cbDataSize, discoveryOnly ? 1 : 0);
-        appendDebugLog(dbg);
+        char dbg[160];
+        std::snprintf(dbg, sizeof(dbg), "Initialize(%s) OK cb=%u discoveryOnly=%d",
+                      isPreMix_ ? "PreMix" : "PostMixEQ", cbDataSize, discoveryOnly ? 1 : 0);
+        appendApoDebug(dbg);
 
-        if (!discoveryOnly) {
+        if (!isPreMix_ && !discoveryOnly) {
             dsp_.loadFromFile(klara_apo::kLiveEqPath);
             startWatcherThread();
         }
@@ -206,16 +211,21 @@ public:
 
         channels_ = inFmt.dwSamplesPerFrame;
         sampleRate_ = static_cast<double>(inFmt.fFramesPerSecond);
-        dsp_.configureFormat(sampleRate_, static_cast<int>(channels_));
-        dsp_.loadFromFile(klara_apo::kLiveEqPath);
         locked_ = true;
 
-        char dbg[128];
-        std::snprintf(dbg, sizeof(dbg), "LockForProcess OK fs=%.0f ch=%u filters=%d bypass=%d",
-                      sampleRate_, channels_, dsp_.activeFilterCount(), dsp_.isBypassed() ? 1 : 0);
-        appendDebugLog(dbg);
-
-        writeStatusFile(true);
+        if (!isPreMix_) {
+            dsp_.configureFormat(sampleRate_, static_cast<int>(channels_));
+            dsp_.loadFromFile(klara_apo::kLiveEqPath);
+            char dbg[160];
+            std::snprintf(dbg, sizeof(dbg), "LockForProcess(PostMixEQ) OK fs=%.0f ch=%u filters=%d bypass=%d",
+                          sampleRate_, channels_, dsp_.activeFilterCount(), dsp_.isBypassed() ? 1 : 0);
+            appendApoDebug(dbg);
+            writeStatusFile(true);
+        } else {
+            char dbg[128];
+            std::snprintf(dbg, sizeof(dbg), "LockForProcess(PreMix) OK fs=%.0f ch=%u", sampleRate_, channels_);
+            appendApoDebug(dbg);
+        }
         return S_OK;
     }
 
@@ -242,7 +252,7 @@ public:
         const uint32_t frames = inConn->u32ValidFrameCount;
 
         if (inConn->u32BufferFlags == BUFFER_SILENT || frames == 0) {
-            if (!wasSilent_) {
+            if (!isPreMix_ && !wasSilent_) {
                 dsp_.resetState();
                 wasSilent_ = true;
             }
@@ -257,11 +267,18 @@ public:
             return;
         }
 
-        wasSilent_ = false;
         const auto* inBuf = reinterpret_cast<const float*>(inConn->pBuffer);
         auto* outBuf = reinterpret_cast<float*>(outConn->pBuffer);
 
-        dsp_.process(inBuf, outBuf, frames);
+        if (isPreMix_) {
+            // Bit-transparent zero-overhead pass-through on PreMix LFX
+            if (inBuf != outBuf) {
+                std::memcpy(outBuf, inBuf, static_cast<size_t>(frames) * channels_ * sizeof(float));
+            }
+        } else {
+            wasSilent_ = false;
+            dsp_.process(inBuf, outBuf, frames);
+        }
 
         outConn->u32ValidFrameCount = frames;
         outConn->u32BufferFlags = BUFFER_VALID;
@@ -387,7 +404,6 @@ private:
             FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_SIZE);
 
         if (hChange == INVALID_HANDLE_VALUE) {
-            // Directory doesn't exist yet: poll gently every 1s until stop
             while (WaitForSingleObject(hStopEvent_, 1000) == WAIT_TIMEOUT) {
                 hChange = FindFirstChangeNotificationW(
                     klara_apo::kProgramDataDir,
@@ -416,9 +432,8 @@ private:
 
         while (true) {
             DWORD w = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
-            if (w == WAIT_OBJECT_0) break; // Stop signaled
+            if (w == WAIT_OBJECT_0) break;
             if (w == WAIT_OBJECT_0 + 1) {
-                // Drain rapid bursts cleanly (atomic rename may fire 2 notifications)
                 FindNextChangeNotification(hChange);
                 if (WaitForSingleObject(hStopEvent_, 8) == WAIT_OBJECT_0) break;
 
@@ -434,6 +449,7 @@ private:
         FindCloseChangeNotification(hChange);
     }
 
+    bool isPreMix_ = false;
     std::atomic<long> refCount_{1};
     bool initialized_ = false;
     bool locked_ = false;
@@ -448,7 +464,8 @@ private:
 
 class KlaraApoClassFactory final : public IClassFactory {
 public:
-    KlaraApoClassFactory() {
+    explicit KlaraApoClassFactory(bool isPreMix)
+        : isPreMix_(isPreMix) {
         gDllRefCount.fetch_add(1, std::memory_order_relaxed);
     }
     ~KlaraApoClassFactory() {
@@ -484,7 +501,7 @@ public:
         *ppv = nullptr;
         if (pUnkOuter != nullptr) return CLASS_E_NOAGGREGATION;
 
-        auto* obj = new (std::nothrow) KlaraApoObject();
+        auto* obj = new (std::nothrow) KlaraApoObject(isPreMix_);
         if (!obj) return E_OUTOFMEMORY;
 
         HRESULT hr = obj->QueryInterface(riid, ppv);
@@ -499,8 +516,51 @@ public:
     }
 
 private:
+    bool isPreMix_ = false;
     std::atomic<long> refCount_{1};
 };
+
+HRESULT registerSingleClsid(const CLSID& clsid, const wchar_t* clsidStr, const wchar_t* friendlyName, const wchar_t* dllPath) {
+    // 1. Register COM InprocServer32
+    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + clsidStr;
+    HKEY hKey = nullptr;
+    LONG rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr);
+    if (rc != ERROR_SUCCESS) return HRESULT_FROM_WIN32(rc);
+    RegSetValueExW(hKey, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(friendlyName),
+                   static_cast<DWORD>((wcslen(friendlyName) + 1) * sizeof(wchar_t)));
+
+    HKEY hInproc = nullptr;
+    rc = RegCreateKeyExW(hKey, L"InprocServer32", 0, nullptr, 0, KEY_WRITE, nullptr, &hInproc, nullptr);
+    RegCloseKey(hKey);
+    if (rc != ERROR_SUCCESS) return HRESULT_FROM_WIN32(rc);
+
+    RegSetValueExW(hInproc, nullptr, 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(dllPath),
+                   static_cast<DWORD>((wcslen(dllPath) + 1) * sizeof(wchar_t)));
+    const wchar_t* threadingModel = L"Both";
+    RegSetValueExW(hInproc, L"ThreadingModel", 0, REG_SZ,
+                   reinterpret_cast<const BYTE*>(threadingModel),
+                   static_cast<DWORD>((wcslen(threadingModel) + 1) * sizeof(wchar_t)));
+    RegCloseKey(hInproc);
+
+    // 2. Register with official Windows Audio Engine RegisterAPO()!
+    APO_REG_PROPERTIES reg{};
+    reg.clsid = clsid;
+    reg.Flags = kKlaraApoFlags;
+    wcscpy_s(reg.szFriendlyName, friendlyName);
+    wcscpy_s(reg.szCopyrightInfo, klara_apo::kCopyright);
+    reg.u32MajorVersion = 1;
+    reg.u32MinorVersion = 0;
+    reg.u32MinInputConnections = 1;
+    reg.u32MaxInputConnections = 1;
+    reg.u32MinOutputConnections = 1;
+    reg.u32MaxOutputConnections = 1;
+    reg.u32MaxInstances = 0xFFFFFFFF;
+    reg.u32NumAPOInterfaces = 1;
+    reg.iidAPOInterfaceList[0] = __uuidof(IAudioProcessingObject);
+    return RegisterAPO(&reg);
+}
 
 } // namespace
 
@@ -519,11 +579,19 @@ STDAPI DllCanUnloadNow() {
 STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
     if (!ppv) return E_POINTER;
     *ppv = nullptr;
-    if (!IsEqualCLSID(rclsid, klara_apo::CLSID_KlaraAPO)) {
+
+    bool isPreMix = false;
+    if (IsEqualCLSID(rclsid, klara_apo::CLSID_KlaraAPO)) {
+        isPreMix = false;
+    } else if (IsEqualCLSID(rclsid, klara_apo::CLSID_KlaraAPO_PreMix)) {
+        isPreMix = true;
+    } else {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
 
-    auto* factory = new (std::nothrow) KlaraApoClassFactory();
+    appendApoDebug(isPreMix ? "DllGetClassObject(PreMix)" : "DllGetClassObject(PostMixEQ)");
+
+    auto* factory = new (std::nothrow) KlaraApoClassFactory(isPreMix);
     if (!factory) return E_OUTOFMEMORY;
 
     HRESULT hr = factory->QueryInterface(riid, ppv);
@@ -536,64 +604,18 @@ STDAPI DllRegisterServer() {
     if (!GetModuleFileNameW(gModule, dllPath, MAX_PATH)) {
         return HRESULT_FROM_WIN32(GetLastError());
     }
-
-    // 1. Register COM CLSID
-    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr;
-    HKEY hKey = nullptr;
-    LONG rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr);
-    if (rc != ERROR_SUCCESS) return HRESULT_FROM_WIN32(rc);
-    RegSetValueExW(hKey, nullptr, 0, REG_SZ,
-                   reinterpret_cast<const BYTE*>(klara_apo::kFriendlyName),
-                   static_cast<DWORD>((wcslen(klara_apo::kFriendlyName) + 1) * sizeof(wchar_t)));
-
-    HKEY hInproc = nullptr;
-    rc = RegCreateKeyExW(hKey, L"InprocServer32", 0, nullptr, 0, KEY_WRITE, nullptr, &hInproc, nullptr);
-    RegCloseKey(hKey);
-    if (rc != ERROR_SUCCESS) return HRESULT_FROM_WIN32(rc);
-
-    RegSetValueExW(hInproc, nullptr, 0, REG_SZ,
-                   reinterpret_cast<const BYTE*>(dllPath),
-                   static_cast<DWORD>((wcslen(dllPath) + 1) * sizeof(wchar_t)));
-    const wchar_t* threadingModel = L"Both";
-    RegSetValueExW(hInproc, L"ThreadingModel", 0, REG_SZ,
-                   reinterpret_cast<const BYTE*>(threadingModel),
-                   static_cast<DWORD>((wcslen(threadingModel) + 1) * sizeof(wchar_t)));
-    RegCloseKey(hInproc);
-
-    // 2. Register AudioProcessingObjects entry
-    std::wstring apoKey = std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr;
-    rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, apoKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr);
-    if (rc != ERROR_SUCCESS) return HRESULT_FROM_WIN32(rc);
-
-    auto setStr = [&](const wchar_t* name, const wchar_t* val) {
-        RegSetValueExW(hKey, name, 0, REG_SZ, reinterpret_cast<const BYTE*>(val),
-                       static_cast<DWORD>((wcslen(val) + 1) * sizeof(wchar_t)));
-    };
-    auto setDword = [&](const wchar_t* name, DWORD val) {
-        RegSetValueExW(hKey, name, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&val), sizeof(DWORD));
-    };
-
-    setStr(L"FriendlyName", klara_apo::kFriendlyName);
-    setStr(L"Copyright", klara_apo::kCopyright);
-    setDword(L"MajorVersion", 1);
-    setDword(L"MinorVersion", 0);
-    setDword(L"Flags", static_cast<DWORD>(kKlaraApoFlags));
-    setDword(L"MinInputConnections", 1);
-    setDword(L"MaxInputConnections", 1);
-    setDword(L"MinOutputConnections", 1);
-    setDword(L"MaxOutputConnections", 1);
-    setDword(L"MaxInstances", 0xFFFFFFFF);
-    setDword(L"NumAPOInterfaces", 1);
-    setStr(L"APOInterface0", L"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}"); // IID_IAudioProcessingObject
-
-    RegCloseKey(hKey);
-    return S_OK;
+    HRESULT hr1 = registerSingleClsid(klara_apo::CLSID_KlaraAPO, klara_apo::kClsidStr, klara_apo::kFriendlyName, dllPath);
+    HRESULT hr2 = registerSingleClsid(klara_apo::CLSID_KlaraAPO_PreMix, klara_apo::kPreMixClsidStr, klara_apo::kPreMixFriendlyName, dllPath);
+    return FAILED(hr1) ? hr1 : hr2;
 }
 
 STDAPI DllUnregisterServer() {
-    std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr;
-    std::wstring apoKey = std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr;
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, clsidKey.c_str());
-    RegDeleteTreeW(HKEY_LOCAL_MACHINE, apoKey.c_str());
+    UnregisterAPO(klara_apo::CLSID_KlaraAPO);
+    UnregisterAPO(klara_apo::CLSID_KlaraAPO_PreMix);
+
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr).c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kPreMixClsidStr).c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kClsidStr).c_str());
+    RegDeleteTreeW(HKEY_LOCAL_MACHINE, (std::wstring(L"SOFTWARE\\Classes\\AudioEngine\\AudioProcessingObjects\\") + klara_apo::kPreMixClsidStr).c_str());
     return S_OK;
 }

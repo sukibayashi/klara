@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Klara VERSION 1.2.0 LANGUAGES C CXX)
+project(Klara VERSION 1.2.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -52,6 +52,8 @@ if (MSVC)
     target_compile_options(KlaraAPO PRIVATE /utf-8 /W3 /O2 /EHsc /MT)
 endif()
 target_link_libraries(KlaraAPO PRIVATE
+    AudioBaseProcessingObjectV140
+    audioeng
     audiomediatypecrt
     ole32
     advapi32
@@ -94,6 +96,8 @@ endif()
 target_link_libraries(Klara PRIVATE
     rnnoise
     imgui
+    AudioBaseProcessingObjectV140
+    audioeng
     d3d11
     dxgi
     user32
