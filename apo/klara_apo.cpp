@@ -35,34 +35,62 @@ void appendApoDebug(const char* msg) {
     }
 }
 
+void formatGuid(REFGUID g, char* buf, size_t bufSz) {
+    std::snprintf(buf, bufSz, "{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}",
+                  g.Data1, g.Data2, g.Data3,
+                  g.Data4[0], g.Data4[1], g.Data4[2], g.Data4[3],
+                  g.Data4[4], g.Data4[5], g.Data4[6], g.Data4[7]);
+}
+
 bool isFloat32Format(const UNCOMPRESSEDAUDIOFORMAT& fmt) {
     return IsEqualGUID(fmt.guidFormatType, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT) &&
            fmt.dwBytesPerSampleContainer == 4 &&
            fmt.dwValidBitsPerSample == 32;
 }
 
+// Standard COM Aggregation non-delegating IUnknown (required by Windows audiodg.exe!)
+struct INonDelegatingUnknown {
+    virtual HRESULT STDMETHODCALLTYPE NonDelegatingQueryInterface(REFIID riid, void** ppv) = 0;
+    virtual ULONG STDMETHODCALLTYPE NonDelegatingAddRef() = 0;
+    virtual ULONG STDMETHODCALLTYPE NonDelegatingRelease() = 0;
+};
+
 class KlaraApoObject final
-    : public IAudioProcessingObject,
+    : public INonDelegatingUnknown,
+      public IAudioProcessingObject,
       public IAudioProcessingObjectRT,
       public IAudioProcessingObjectConfiguration,
       public IAudioSystemEffects2 {
 public:
-    explicit KlaraApoObject(bool isPreMixPassThru)
-        : isPreMix_(isPreMixPassThru) {
+    KlaraApoObject(bool isPreMixPassThru, IUnknown* pUnkOuter)
+        : isPreMix_(isPreMixPassThru),
+          pUnkOuter_(pUnkOuter ? pUnkOuter
+                               : reinterpret_cast<IUnknown*>(static_cast<INonDelegatingUnknown*>(this))) {
         gDllRefCount.fetch_add(1, std::memory_order_relaxed);
+        CoCreateFreeThreadedMarshaler(pUnkOuter_, &pMarshaler_);
     }
 
     ~KlaraApoObject() {
         stopWatcherThread();
+        if (pMarshaler_) {
+            pMarshaler_->Release();
+            pMarshaler_ = nullptr;
+        }
         gDllRefCount.fetch_sub(1, std::memory_order_relaxed);
     }
 
-    // --- IUnknown ---
-    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+    // --- INonDelegatingUnknown (inner identity for COM aggregation) ---
+    HRESULT STDMETHODCALLTYPE NonDelegatingQueryInterface(REFIID riid, void** ppvObject) override {
         if (!ppvObject) return E_POINTER;
         *ppvObject = nullptr;
 
-        if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, __uuidof(IAudioProcessingObject))) {
+        if (IsEqualIID(riid, IID_IUnknown)) {
+            *ppvObject = static_cast<INonDelegatingUnknown*>(this);
+            NonDelegatingAddRef();
+            return S_OK;
+        }
+
+        if (IsEqualIID(riid, __uuidof(IAudioProcessingObject))) {
             *ppvObject = static_cast<IAudioProcessingObject*>(this);
         } else if (IsEqualIID(riid, __uuidof(IAudioProcessingObjectRT))) {
             *ppvObject = static_cast<IAudioProcessingObjectRT*>(this);
@@ -72,25 +100,41 @@ public:
             *ppvObject = static_cast<IAudioSystemEffects*>(this);
         } else if (IsEqualIID(riid, __uuidof(IAudioSystemEffects2))) {
             *ppvObject = static_cast<IAudioSystemEffects2*>(this);
+        } else if (IsEqualIID(riid, IID_IMarshal) && pMarshaler_) {
+            return pMarshaler_->QueryInterface(riid, ppvObject);
         } else {
             return E_NOINTERFACE;
         }
 
-        AddRef();
+        // Delegate AddRef to outer unknown (standard COM aggregation contract)
+        pUnkOuter_->AddRef();
         return S_OK;
     }
 
-    ULONG STDMETHODCALLTYPE AddRef() override {
+    ULONG STDMETHODCALLTYPE NonDelegatingAddRef() override {
         return static_cast<ULONG>(refCount_.fetch_add(1, std::memory_order_relaxed) + 1);
     }
 
-    ULONG STDMETHODCALLTYPE Release() override {
+    ULONG STDMETHODCALLTYPE NonDelegatingRelease() override {
         long count = refCount_.fetch_sub(1, std::memory_order_acq_rel) - 1;
         if (count == 0) {
             delete this;
             return 0;
         }
         return static_cast<ULONG>(count);
+    }
+
+    // --- Delegating IUnknown (forwards to outer unknown when aggregated) ---
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override {
+        return pUnkOuter_->QueryInterface(riid, ppvObject);
+    }
+
+    ULONG STDMETHODCALLTYPE AddRef() override {
+        return pUnkOuter_->AddRef();
+    }
+
+    ULONG STDMETHODCALLTYPE Release() override {
+        return pUnkOuter_->Release();
     }
 
     // --- IAudioProcessingObject ---
@@ -192,6 +236,7 @@ public:
             !ppInputConnections || !ppOutputConnections ||
             !ppInputConnections[0] || !ppOutputConnections[0] ||
             !ppInputConnections[0]->pFormat || !ppOutputConnections[0]->pFormat) {
+            appendApoDebug("LockForProcess: invalid connection count");
             return APOERR_NUM_CONNECTIONS_INVALID;
         }
 
@@ -199,6 +244,7 @@ public:
         UNCOMPRESSEDAUDIOFORMAT outFmt{};
         if (FAILED(ppInputConnections[0]->pFormat->GetUncompressedAudioFormat(&inFmt)) ||
             FAILED(ppOutputConnections[0]->pFormat->GetUncompressedAudioFormat(&outFmt))) {
+            appendApoDebug("LockForProcess: failed GetUncompressedAudioFormat");
             return APOERR_INVALID_CONNECTION_FORMAT;
         }
 
@@ -206,6 +252,7 @@ public:
             inFmt.dwSamplesPerFrame != outFmt.dwSamplesPerFrame ||
             inFmt.dwSamplesPerFrame < 1 || inFmt.dwSamplesPerFrame > klara_apo::kMaxChannels ||
             std::fabs(inFmt.fFramesPerSecond - outFmt.fFramesPerSecond) > 1.0f) {
+            appendApoDebug("LockForProcess: format mismatch");
             return APOERR_INVALID_CONNECTION_FORMAT;
         }
 
@@ -271,7 +318,6 @@ public:
         auto* outBuf = reinterpret_cast<float*>(outConn->pBuffer);
 
         if (isPreMix_) {
-            // Bit-transparent zero-overhead pass-through on PreMix LFX
             if (inBuf != outBuf) {
                 std::memcpy(outBuf, inBuf, static_cast<size_t>(frames) * channels_ * sizeof(float));
             }
@@ -450,6 +496,8 @@ private:
     }
 
     bool isPreMix_ = false;
+    IUnknown* pUnkOuter_ = nullptr;
+    IUnknown* pMarshaler_ = nullptr;
     std::atomic<long> refCount_{1};
     bool initialized_ = false;
     bool locked_ = false;
@@ -499,13 +547,26 @@ public:
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* pUnkOuter, REFIID riid, void** ppv) override {
         if (!ppv) return E_POINTER;
         *ppv = nullptr;
-        if (pUnkOuter != nullptr) return CLASS_E_NOAGGREGATION;
 
-        auto* obj = new (std::nothrow) KlaraApoObject(isPreMix_);
+        // COM Aggregation rule: when aggregated (pUnkOuter != nullptr), caller must request IID_IUnknown
+        if (pUnkOuter != nullptr && !IsEqualIID(riid, IID_IUnknown)) {
+            appendApoDebug("CreateInstance: aggregated non-IUnknown rejected");
+            return CLASS_E_NOAGGREGATION;
+        }
+
+        auto* obj = new (std::nothrow) KlaraApoObject(isPreMix_, pUnkOuter);
         if (!obj) return E_OUTOFMEMORY;
 
-        HRESULT hr = obj->QueryInterface(riid, ppv);
-        obj->Release();
+        HRESULT hr = obj->NonDelegatingQueryInterface(riid, ppv);
+        obj->NonDelegatingRelease();
+
+        if (FAILED(hr)) {
+            char gbuf[64], msg[160];
+            formatGuid(riid, gbuf, sizeof(gbuf));
+            std::snprintf(msg, sizeof(msg), "CreateInstance(%s, agg=%d) QI failed for %s hr=0x%08lX",
+                          isPreMix_ ? "PreMix" : "PostMixEQ", pUnkOuter ? 1 : 0, gbuf, hr);
+            appendApoDebug(msg);
+        }
         return hr;
     }
 
@@ -521,7 +582,6 @@ private:
 };
 
 HRESULT registerSingleClsid(const CLSID& clsid, const wchar_t* clsidStr, const wchar_t* friendlyName, const wchar_t* dllPath) {
-    // 1. Register COM InprocServer32
     std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + clsidStr;
     HKEY hKey = nullptr;
     LONG rc = RegCreateKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, nullptr, 0, KEY_WRITE, nullptr, &hKey, nullptr);
@@ -544,7 +604,6 @@ HRESULT registerSingleClsid(const CLSID& clsid, const wchar_t* clsidStr, const w
                    static_cast<DWORD>((wcslen(threadingModel) + 1) * sizeof(wchar_t)));
     RegCloseKey(hInproc);
 
-    // 2. Register with official Windows Audio Engine RegisterAPO()!
     APO_REG_PROPERTIES reg{};
     reg.clsid = clsid;
     reg.Flags = kKlaraApoFlags;
@@ -588,8 +647,6 @@ STDAPI DllGetClassObject(REFCLSID rclsid, REFIID riid, LPVOID* ppv) {
     } else {
         return CLASS_E_CLASSNOTAVAILABLE;
     }
-
-    appendApoDebug(isPreMix ? "DllGetClassObject(PreMix)" : "DllGetClassObject(PostMixEQ)");
 
     auto* factory = new (std::nothrow) KlaraApoClassFactory(isPreMix);
     if (!factory) return E_OUTOFMEMORY;

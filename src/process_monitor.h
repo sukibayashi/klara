@@ -9,6 +9,7 @@ struct RunningWindowEntry {
     std::wstring windowTitle;
     std::wstring processName; // lowercase .exe filename
     unsigned long pid = 0;
+    void* windowHandle = nullptr; // HWND for anti-cheat-safe WM_GETICON icon lookup
 };
 
 class ProcessMonitor {

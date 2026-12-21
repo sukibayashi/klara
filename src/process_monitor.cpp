@@ -117,7 +117,7 @@ std::vector<RunningWindowEntry> ProcessMonitor::listVisibleWindows() {
 
         // Deduplicate by exe name so each running app appears cleanly once
         if (c->seenExe.insert(exe).second) {
-            c->results.push_back(RunningWindowEntry{std::move(title), exe, pid});
+            c->results.push_back(RunningWindowEntry{std::move(title), exe, pid, reinterpret_cast<void*>(hwnd)});
         }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&ctx));

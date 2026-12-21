@@ -11,12 +11,14 @@
 #include <shellapi.h>
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 struct IDXGISwapChain;
 struct ID3D11RenderTargetView;
+struct ID3D11ShaderResourceView;
 
 namespace audiohub {
 
@@ -64,6 +66,12 @@ private:
     void deleteEditorEq();
     void refreshApoStatus();
     void runApoAction(bool isInstall, const std::wstring& targetGuid);
+
+    // Game icon texture cache (anti-cheat safe: WM_GETICON / SHGetFileInfoW / passive registry)
+    ID3D11ShaderResourceView* getOrLoadGameIcon(const std::wstring& exeLower);
+    void cacheIconFromHicon(const std::wstring& exeLower, HICON hIcon);
+    void cacheIconFromExePath(const std::wstring& exeLower, const std::wstring& fullExePath);
+    void clearGameIconCache();
 
     // Core app logic
     void refreshEqProfiles();
@@ -157,6 +165,7 @@ private:
     std::string noticePopupText_;
     bool openNoticeModal_ = false;
 
+    std::unordered_map<std::wstring, ID3D11ShaderResourceView*> gameIconCache_;
     bool autoRunEnabled_ = false;
 };
 

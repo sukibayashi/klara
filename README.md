@@ -2,7 +2,7 @@
 
 > 极简、轻巧、反作弊安全的 Windows 桌面音频与麦克风处理工具（C++20 / Dear ImGui + DX11 / WASAPI）
 
-![Version](https://img.shields.io/badge/version-v1.2.1-0ea5e9)
+![Version](https://img.shields.io/badge/version-v1.2.2-0ea5e9)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
@@ -40,7 +40,8 @@
 ```
 
 ## 版本记录
-- **v1.2.1**：修复 `KlaraAPO.dll` 在 Windows 10/11 受信任安全策略下的加载问题（安装至只读 `C:\Program Files\Klara\KlaraAPO.dll` + 官方 `audioeng.dll` `RegisterAPO()` + USB 声卡成对 PreMix/PostMix 挂载）；恢复一屏左右双栏布局（左 EQ 调音台 + 右麦克风工作室），保留 4x MSAA 锐利曲线、等宽无滚动条 0.1 dB 推子、高饱和悬停按钮与底部防裁切自适应排版。
+- **v1.2.2**：为 `KlaraAPO.dll` 完整实现标准 **COM 聚合（`INonDelegatingUnknown` + `CoCreateFreeThreadedMarshaler`）**，彻底解决 Windows 音频引擎 `audiodg.exe` 实例化 APO 失败导致无声的问题；界面精修：版本号移至系统标题栏、消除 EQ 曲线下方竖条纹与 0 dB 紫线、优化推子顶部边距与丝滑拖拽手感、所有弹窗统一圆角与点击外侧自动关闭、游戏自动切换弹窗升级为等高表头 + 真实 `.exe` 图标卡片网格。
+- **v1.2.1**：将 `KlaraAPO.dll` 移至受信任只读目录 `C:\Program Files\Klara\` 并采用官方 `RegisterAPO()` 注册；恢复一屏左右双栏布局。
 - **v1.2.0**：引入 4x MSAA 矢量级 EQ 曲线、等宽对齐无滚动条推子、滚轮/Shift 0.1 dB 精调、高饱和悬停配色及源码全字符自动提取防缺字机制。
 - **v1.1.10**：独立自研 Windows 系统级音频引擎 `KlaraAPO.dll`（64 位浮点级联 biquad + 6 ms 无爆音切换 + 零 CPU 文件热监听 + 一键 UAC 安装/无损卸载备份），彻底脱离 Equalizer APO 依赖。
 - **v1.1.9**：全新横向双栏现代界面（Dear ImGui + DX11，托盘驻留 0% GPU）、暗色/浅色双主题一键切换、图形化参数 EQ 编辑器（对数频响曲线 + Realtek 竖向推子 + 自定义 Hz/dB/Q + 本地 `.txt` 新建/试听/保存）、麦克风 ClearCast 实时波形与视觉统一的 2D 声色画板。

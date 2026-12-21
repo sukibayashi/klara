@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iomanip>
 #include <sstream>
 
@@ -198,8 +199,172 @@ bool drawToggleSwitch(const char* strId, bool* v, const ImVec4& onCol, const The
     return clicked;
 }
 
+// Helper: detect click on dimmed backdrop strictly outside the active modal & any child combo popup
+bool clickedOutsideModal() {
+    if (!ImGui::IsMouseClicked(ImGuiMouseButton_Left)) return false;
+    ImVec2 wp = ImGui::GetWindowPos();
+    ImVec2 ws = ImGui::GetWindowSize();
+    ImVec2 m = ImGui::GetIO().MousePos;
+    bool insideThis = (m.x >= wp.x && m.x <= wp.x + ws.x && m.y >= wp.y && m.y <= wp.y + ws.y);
+    return !insideThis && !ImGui::IsWindowHovered(ImGuiHoveredFlags_AnyWindow);
+}
+
+// Truncate display name with "..." ellipsis so it fits neatly inside maxWidth
+std::string truncateWithEllipsis(const std::string& utf8, float maxWidth) {
+    if (ImGui::CalcTextSize(utf8.c_str()).x <= maxWidth) return utf8;
+    const std::string dots = "...";
+    float dotsW = ImGui::CalcTextSize(dots.c_str()).x;
+    std::string out;
+    size_t i = 0;
+    while (i < utf8.size()) {
+        unsigned char c = static_cast<unsigned char>(utf8[i]);
+        size_t charLen = 1;
+        if ((c & 0xE0) == 0xC0) charLen = 2;
+        else if ((c & 0xF0) == 0xE0) charLen = 3;
+        else if ((c & 0xF8) == 0xF0) charLen = 4;
+        if (i + charLen > utf8.size()) break;
+        std::string next = out + utf8.substr(i, charLen);
+        if (ImGui::CalcTextSize(next.c_str()).x + dotsW > maxWidth) break;
+        out = std::move(next);
+        i += charLen;
+    }
+    return out + dots;
+}
+
+// Convert HICON into 32x32 RGBA pixel buffer
+bool extractHiconToRgba32(HICON hIcon, std::vector<uint8_t>& outRgba) {
+    if (!hIcon) return false;
+    constexpr int kSz = 32;
+    BITMAPV5HEADER bi{};
+    bi.bV5Size = sizeof(bi);
+    bi.bV5Width = kSz;
+    bi.bV5Height = -kSz; // top-down
+    bi.bV5Planes = 1;
+    bi.bV5BitCount = 32;
+    bi.bV5Compression = BI_BITFIELDS;
+    bi.bV5RedMask = 0x00FF0000;
+    bi.bV5GreenMask = 0x0000FF00;
+    bi.bV5BlueMask = 0x000000FF;
+    bi.bV5AlphaMask = 0xFF000000;
+
+    HDC screenDc = GetDC(nullptr);
+    HDC memDc = CreateCompatibleDC(screenDc);
+    void* bits = nullptr;
+    HBITMAP dib = CreateDIBSection(screenDc, reinterpret_cast<BITMAPINFO*>(&bi), DIB_RGB_COLORS, &bits, nullptr, 0);
+    bool ok = false;
+    if (dib && bits) {
+        std::memset(bits, 0, kSz * kSz * 4);
+        HGDIOBJ old = SelectObject(memDc, dib);
+        if (DrawIconEx(memDc, 0, 0, hIcon, kSz, kSz, 0, nullptr, DI_NORMAL)) {
+            outRgba.resize(kSz * kSz * 4);
+            const auto* src = static_cast<const uint8_t*>(bits);
+            bool anyNonZeroAlpha = false;
+            for (int i = 0; i < kSz * kSz; ++i) {
+                uint8_t b = src[i * 4 + 0];
+                uint8_t g = src[i * 4 + 1];
+                uint8_t r = src[i * 4 + 2];
+                uint8_t a = src[i * 4 + 3];
+                if (a != 0) anyNonZeroAlpha = true;
+                outRgba[i * 4 + 0] = r;
+                outRgba[i * 4 + 1] = g;
+                outRgba[i * 4 + 2] = b;
+                outRgba[i * 4 + 3] = a;
+            }
+            if (!anyNonZeroAlpha) {
+                // Legacy icon without alpha channel: make non-black pixels opaque
+                for (int i = 0; i < kSz * kSz; ++i) {
+                    if (outRgba[i * 4 + 0] || outRgba[i * 4 + 1] || outRgba[i * 4 + 2]) {
+                        outRgba[i * 4 + 3] = 255;
+                    }
+                }
+            }
+            ok = true;
+        }
+        SelectObject(memDc, old);
+    }
+    if (dib) DeleteObject(dib);
+    DeleteDC(memDc);
+    ReleaseDC(nullptr, screenDc);
+    return ok;
+}
+
+std::wstring findExeIconPathInRegistry(const std::wstring& exeLower) {
+    // Passive read-only lookup in Windows Uninstall & App Paths (ZERO OpenProcess on games!)
+    std::wstring stem = std::filesystem::path(exeLower).stem().wstring();
+    // Handle Unreal shipping names like "valorant-win64-shipping" -> "valorant"
+    size_t dash = stem.find(L'-');
+    std::wstring shortKey = (dash != std::wstring::npos && dash >= 3) ? stem.substr(0, dash) : stem;
+
+    // 1. Check App Paths\<exe>
+    {
+        std::wstring apKey = L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\App Paths\\" + exeLower;
+        HKEY h = nullptr;
+        if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, apKey.c_str(), 0, KEY_READ, &h) == ERROR_SUCCESS) {
+            wchar_t buf[MAX_PATH] = {};
+            DWORD cb = sizeof(buf);
+            if (RegQueryValueExW(h, nullptr, nullptr, nullptr, reinterpret_cast<LPBYTE>(buf), &cb) == ERROR_SUCCESS && buf[0]) {
+                RegCloseKey(h);
+                return buf;
+            }
+            RegCloseKey(h);
+        }
+    }
+
+    // 2. Scan Uninstall keys for matching DisplayIcon or InstallLocation
+    const struct { HKEY root; const wchar_t* path; } roots[3] = {
+        {HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"},
+        {HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall"},
+        {HKEY_CURRENT_USER,  L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall"}
+    };
+    for (const auto& r : roots) {
+        HKEY hRoot = nullptr;
+        if (RegOpenKeyExW(r.root, r.path, 0, KEY_READ, &hRoot) != ERROR_SUCCESS) continue;
+        wchar_t sub[256];
+        for (DWORD idx = 0; ; ++idx) {
+            DWORD len = 256;
+            if (RegEnumKeyExW(hRoot, idx, sub, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+            HKEY hSub = nullptr;
+            if (RegOpenKeyExW(hRoot, sub, 0, KEY_READ, &hSub) != ERROR_SUCCESS) continue;
+            auto readStr = [&](const wchar_t* val) -> std::wstring {
+                wchar_t b[512] = {};
+                DWORD cb = sizeof(b);
+                DWORD t = 0;
+                if (RegQueryValueExW(hSub, val, nullptr, &t, reinterpret_cast<LPBYTE>(b), &cb) == ERROR_SUCCESS &&
+                    (t == REG_SZ || t == REG_EXPAND_SZ)) {
+                    return b;
+                }
+                return {};
+            };
+            std::wstring dispName = ConfigStore::toLower(readStr(L"DisplayName"));
+            std::wstring dispIcon = readStr(L"DisplayIcon");
+            std::wstring dispIconLow = ConfigStore::toLower(dispIcon);
+            RegCloseKey(hSub);
+
+            if (!dispIcon.empty() &&
+                (dispIconLow.find(exeLower) != std::wstring::npos ||
+                 dispIconLow.find(shortKey) != std::wstring::npos ||
+                 dispName.find(shortKey) != std::wstring::npos)) {
+                // Clean quotes and ",0" icon index suffix
+                if (!dispIcon.empty() && dispIcon.front() == L'"') {
+                    size_t q2 = dispIcon.find(L'"', 1);
+                    if (q2 != std::wstring::npos) dispIcon = dispIcon.substr(1, q2 - 1);
+                }
+                size_t comma = dispIcon.rfind(L',');
+                if (comma != std::wstring::npos) dispIcon = dispIcon.substr(0, comma);
+                if (std::filesystem::exists(dispIcon)) {
+                    RegCloseKey(hRoot);
+                    return dispIcon;
+                }
+            }
+        }
+        RegCloseKey(hRoot);
+    }
+    return {};
+}
+
 // Realtek Audio Console glowing vertical fader:
-// - 100% full-width equal-column alignment (ZERO right blank space, ZERO scrollbar)
+// - Generous top margin above +dB pill (never crowds the top border!)
+// - Smooth continuous fluid vertical dragging (feels just as effortless as horizontal sliders!)
 // - Mouse wheel on hover = exact +/-0.1 dB (Shift+Wheel = +/-0.5 dB)
 // - Shift+Drag = 5x ultra-fine 0.1 dB drag
 // - Double-click = instant 0.0 dB
@@ -218,29 +383,40 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
     if (outClicked && ImGui::IsItemClicked()) *outClicked = true;
 
     bool changed = false;
-    const float padTop = std::round(22.0f * scale);
-    const float padBot = std::round(8.0f * scale);
+    const float cardTop = pos.y + std::round(2.0f * scale);
+    const float badgeTop = cardTop + std::round(7.0f * scale);
+    const float padTop = std::round(34.0f * scale); // Generous breathing room above & below dB pill!
+    const float padBot = std::round(10.0f * scale);
     const float trackTop = pos.y + padTop;
     const float trackBot = pos.y + trackBoxHeight - padBot;
-    const float trackH = std::max(20.0f, trackBot - trackTop);
+    const float trackH = std::max(24.0f, trackBot - trackTop);
     const float centerX = std::floor(pos.x + colWidth * 0.5f);
 
     const ImGuiIO& io = ImGui::GetIO();
 
-    if (active) {
-        float newVal = *val;
+    // Fluid continuous drag tracking (zero deadzone stutter!)
+    static ImGuiID sActiveFaderId = 0;
+    static float sDragFloatVal = 0.0f;
+    const ImGuiID myId = ImGui::GetItemID();
+
+    if (ImGui::IsItemActivated()) {
+        sActiveFaderId = myId;
+        sDragFloatVal = *val;
+    }
+    if (active && sActiveFaderId == myId) {
         if (io.KeyShift) {
             float deltaDb = (-io.MouseDelta.y / trackH) * (maxV - minV) * 0.20f;
-            newVal = std::clamp(*val + deltaDb, minV, maxV);
-            newVal = std::round(newVal * 10.0f) / 10.0f;
+            sDragFloatVal = std::clamp(sDragFloatVal + deltaDb, minV, maxV);
         } else {
-            float norm = 1.0f - std::clamp((io.MousePos.y - trackTop) / trackH, 0.0f, 1.0f);
-            newVal = minV + norm * (maxV - minV);
-            newVal = std::round(newVal * 10.0f) / 10.0f;
-            if (std::fabs(newVal) < 0.2f) newVal = 0.0f;
+            // Smooth relative or direct tracking: move effortlessly with mouse delta like horizontal sliders!
+            if (std::fabs(io.MouseDelta.y) > 0.0f) {
+                float norm = 1.0f - std::clamp((io.MousePos.y - trackTop) / trackH, 0.0f, 1.0f);
+                sDragFloatVal = minV + norm * (maxV - minV);
+            }
         }
-        if (std::fabs(newVal - *val) >= 0.05f) {
-            *val = newVal;
+        float quantized = std::round(sDragFloatVal * 10.0f) / 10.0f;
+        if (std::fabs(quantized - *val) >= 0.05f) {
+            *val = quantized;
             changed = true;
         }
     }
@@ -258,36 +434,39 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
 
     if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
         *val = 0.0f;
+        sDragFloatVal = 0.0f;
         changed = true;
     }
 
     const float cardMargin = std::round(3.0f * scale);
     if (selected) {
         dl->AddRectFilled(
-            ImVec2(pos.x + cardMargin, pos.y + 1.0f),
+            ImVec2(pos.x + cardMargin, cardTop),
             ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
-            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.11f)),
-            std::round(7.0f * scale));
+            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.10f)),
+            std::round(8.0f * scale));
         dl->AddRect(
-            ImVec2(pos.x + cardMargin, pos.y + 1.0f),
+            ImVec2(pos.x + cardMargin, cardTop),
             ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
-            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.55f)),
-            std::round(7.0f * scale), 0, 1.2f);
+            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.52f)),
+            std::round(8.0f * scale), 0, 1.2f);
     } else if (hovered) {
         dl->AddRectFilled(
-            ImVec2(pos.x + cardMargin, pos.y + 1.0f),
+            ImVec2(pos.x + cardMargin, cardTop),
             ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
             ImGui::GetColorU32(ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.06f)),
-            std::round(7.0f * scale));
+            std::round(8.0f * scale));
     }
 
     const float railHalfW = std::max(2.0f, std::round(2.0f * scale));
     dl->AddRectFilled(ImVec2(centerX - railHalfW, trackTop), ImVec2(centerX + railHalfW, trackBot),
                       ImGui::GetColorU32(th.graphGrid), railHalfW);
 
-    float normVal = std::clamp((*val - minV) / (maxV - minV), 0.0f, 1.0f);
+    // Smooth sub-pixel thumb tracking while dragging for silky-smooth feel!
+    float displayVal = (active && sActiveFaderId == myId) ? sDragFloatVal : *val;
+    float normVal = std::clamp((displayVal - minV) / (maxV - minV), 0.0f, 1.0f);
     float normZero = std::clamp((0.0f - minV) / (maxV - minV), 0.0f, 1.0f);
-    float thumbY = std::floor(trackBot - normVal * trackH);
+    float thumbY = trackBot - normVal * trackH;
     float zeroY = std::floor(trackBot - normZero * trackH);
 
     dl->AddLine(ImVec2(centerX - std::round(8.0f * scale), zeroY),
@@ -303,32 +482,34 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
                           ImGui::GetColorU32(activeCol), railHalfW);
     }
 
-    float thumbW = std::round((active ? 24.0f : 20.0f) * scale);
-    float thumbH = std::round(8.0f * scale);
+    float thumbW = std::round((active ? 26.0f : 22.0f) * scale);
+    float thumbH = std::round(9.0f * scale);
     dl->AddRectFilled(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f),
                       ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f),
                       ImGui::GetColorU32(activeCol), thumbH * 0.5f);
     dl->AddRect(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f),
                 ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f),
-                IM_COL32(255, 255, 255, 190), thumbH * 0.5f);
+                IM_COL32(255, 255, 255, 200), thumbH * 0.5f);
 
+    // Clean dB value badge with generous top margin inside card!
     char valBuf[16];
     std::snprintf(valBuf, sizeof(valBuf), "%+.1f", *val);
     ImVec2 txtSz = ImGui::CalcTextSize(valBuf);
-    float topLabelY = pos.y + std::round(3.0f * scale);
     if (hovered || active) {
-        float bx = centerX - txtSz.x * 0.5f - std::round(4.0f * scale);
-        float by = topLabelY - 1.0f;
-        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + txtSz.x + std::round(8.0f * scale), by + txtSz.y + 2.0f),
-                          ImGui::GetColorU32(activeCol), std::round(4.0f * scale));
-        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, topLabelY), IM_COL32(255, 255, 255, 255), valBuf);
+        float padX = std::round(6.0f * scale);
+        float padY = std::round(2.5f * scale);
+        float bx = centerX - txtSz.x * 0.5f - padX;
+        float by = badgeTop - padY;
+        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + txtSz.x + padX * 2.0f, by + txtSz.y + padY * 2.0f),
+                          ImGui::GetColorU32(activeCol), std::round(5.0f * scale));
+        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, badgeTop), IM_COL32(255, 255, 255, 255), valBuf);
     } else {
-        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, topLabelY),
+        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, badgeTop),
                     ImGui::GetColorU32(selected ? activeCol : th.textSecondary), valBuf);
     }
 
     ImVec2 lblSz = ImGui::CalcTextSize(bottomLabel);
-    dl->AddText(ImVec2(centerX - lblSz.x * 0.5f, pos.y + trackBoxHeight + std::round(2.0f * scale)),
+    dl->AddText(ImVec2(centerX - lblSz.x * 0.5f, pos.y + trackBoxHeight + std::round(3.0f * scale)),
                 ImGui::GetColorU32(selected ? th.textPrimary : th.textSecondary), bottomLabel);
     ImGui::Dummy(ImVec2(colWidth, std::round(18.0f * scale)));
     ImGui::EndGroup();
@@ -417,6 +598,7 @@ bool TrayApp::createDeviceD3D() {
 }
 
 void TrayApp::cleanupDeviceD3D() {
+    clearGameIconCache();
     cleanupRenderTarget();
     if (swapChain_) { swapChain_->Release(); swapChain_ = nullptr; }
     if (d3dContext_) { d3dContext_->Release(); d3dContext_ = nullptr; }
@@ -538,7 +720,7 @@ bool TrayApp::init(bool startMinimized) {
     winH = std::min(winH, screenH - 60);
 
     hwnd_ = CreateWindowExW(
-        0, kWindowClassName, L"Klara",
+        0, kWindowClassName, L"Klara v1.2.2",
         WS_OVERLAPPEDWINDOW,
         (screenW - winW) / 2, (screenH - winH) / 2, winW, winH,
         nullptr, nullptr, hInstance_, this);
@@ -713,15 +895,21 @@ void TrayApp::renderFrame() {
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(S(440), 0.0f), ImGuiCond_Appearing);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
     if (ImGui::BeginPopupModal("##NoticePopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextWrapped("%s", noticePopupText_.c_str());
-        ImGui::Dummy(ImVec2(1, S(10)));
+        ImGui::Dummy(ImVec2(1, S(12)));
+        float okW = S(104);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - okW - S(20));
         if (drawSolidButton(config_.language == AppLang::EnUS ? "OK" : "确定",
-                            ImVec2(S(104), S(32)), th.accent, th.accentHover, th.accentActive)) {
+                            ImVec2(okW, S(32)), th.accent, th.accentHover, th.accentActive) ||
+            clickedOutsideModal() || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
+    ImGui::PopStyleVar(2);
 
     ImGui::End();
 
@@ -759,14 +947,9 @@ void TrayApp::drawTopHeader(float width) {
     dl->AddLine(ImVec2(cur.x + r + S(4.5f), cy + S(3)), ImVec2(cur.x + r + S(4.5f), cy - S(3)), IM_COL32(255, 255, 255, 235), S(2.0f));
 
     ImGui::Dummy(ImVec2(r * 2.0f + S(6), btnH));
-    ImGui::SameLine(0.0f, S(4));
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(th.textPrimary, "Klara");
-    ImGui::SameLine(0.0f, S(6));
-    ImGui::TextColored(th.textSecondary, "v1.2.1");
 
     // Standalone KlaraAPO Engine Status Button (High-saturation vivid button!)
-    ImGui::SameLine(0.0f, S(12));
+    ImGui::SameLine(0.0f, S(8));
     {
         bool klaraOn = apoStatus_.anyEndpointInstalled;
         bool verified = apoStatus_.engineActiveInAudiodg;
@@ -1039,25 +1222,16 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             curvePts[i] = ImVec2(plotX0 + t * plotW, dbToY(db));
         }
 
+        // Glass-smooth translucent area fill with AntiAliasedFill disabled on quad seams -> ZERO vertical pinstripes!
+        const ImDrawListFlags savedFlags = dl->Flags;
+        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
         for (int i = 0; i + 1 < kCurvePts; ++i) {
             dl->AddQuadFilled(curvePts[i], curvePts[i + 1],
                               ImVec2(curvePts[i + 1].x, zeroY), ImVec2(curvePts[i].x, zeroY), fillCol);
         }
+        dl->Flags = savedFlags;
 
-        if (!isEqBypassed_ && selectedBandIdx_ >= 0 && selectedBandIdx_ < static_cast<int>(editorEq_.bands.size())) {
-            const auto& sb = editorEq_.bands[selectedBandIdx_];
-            if (sb.enabled) {
-                ImVec2 bandPts[kCurvePts];
-                for (int i = 0; i < kCurvePts; ++i) {
-                    float t = static_cast<float>(i) / static_cast<float>(kCurvePts - 1);
-                    float hz = std::pow(10.0f, logMin + t * (logMax - logMin));
-                    bandPts[i] = ImVec2(plotX0 + t * plotW, dbToY(EqProfile::bandMagnitudeDb(sb, hz)));
-                }
-                ImU32 sc = (bandNodeColor(selectedBandIdx_) & 0x00FFFFFF) | 0x78000000;
-                dl->AddPolyline(bandPts, kCurvePts, sc, ImDrawFlags_None, 1.5f);
-            }
-        }
-
+        // Crisp main total EQ response polyline (no distracting purple line on 0 dB axis!)
         dl->AddPolyline(curvePts, kCurvePts, ImGui::GetColorU32(curveCol), ImDrawFlags_None, 2.5f);
 
         ImGui::SetCursorScreenPos(ImVec2(plotX0, plotY0));
@@ -1715,10 +1889,15 @@ void TrayApp::drawApoEngineModal() {
         openApoModal_ = false;
     }
 
-    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImVec2 center = vp->GetCenter();
+    const float modalW = std::min(S(650), vp->Size.x - S(40));
+    const float modalH = std::min(S(460), vp->Size.y - S(40));
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(S(640), S(440)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(modalW, modalH), ImGuiCond_Always);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
     if (ImGui::BeginPopupModal("##KlaraApoModal", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextColored(th.textPrimary, "%s", L("KlaraAPO 独立音频引擎管理（完全脱离 Equalizer APO）",
                                                    "KlaraAPO Standalone Engine Manager (Zero Equalizer APO Dependency)"));
@@ -1727,7 +1906,7 @@ void TrayApp::drawApoEngineModal() {
 
         ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(12), S(10)));
-        ImGui::BeginChild("##ApoStatusCard", ImVec2(-1.0f, S(66)), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
+        ImGui::BeginChild("##ApoStatusCard", ImVec2(-1.0f, S(68)), ImGuiChildFlags_Border, ImGuiWindowFlags_NoScrollbar);
         if (apoStatus_.engineActiveInAudiodg) {
             char buf[256];
             if (en) {
@@ -1747,9 +1926,9 @@ void TrayApp::drawApoEngineModal() {
         } else if (apoStatus_.anyEndpointInstalled) {
             ImGui::TextColored(th.accent, "%s",
                 L("● KlaraAPO 已安装！请播放任意音乐/视频验证实时接管；若刚升级请点击下方「重装修复」。\n"
-                  "   已部署至受信任目录 C:\\Program Files\\Klara\\KlaraAPO.dll 并采用官方 RegisterAPO 注册。",
+                  "   已部署至受信任目录 C:\\Program Files\\Klara\\KlaraAPO.dll 并支持完整 COM 聚合。",
                   "● KlaraAPO is installed! Play any audio to verify, or click 'Reinstall' to refresh Audiosrv.\n"
-                  "   Installed in trusted C:\\Program Files\\Klara\\KlaraAPO.dll via RegisterAPO()."));
+                  "   Installed in trusted C:\\Program Files\\Klara\\KlaraAPO.dll with COM aggregation."));
         } else {
             ImGui::TextColored(th.accentOrange, "%s",
                 L("● 尚未安装独立 KlaraAPO 引擎（当前为 Equalizer APO 兼容或未启用状态）。\n"
@@ -1763,7 +1942,8 @@ void TrayApp::drawApoEngineModal() {
 
         ImGui::Dummy(ImVec2(1, S(6)));
 
-        ImGui::BeginChild("##ApoEndpointList", ImVec2(-1.0f, S(268)), ImGuiChildFlags_None);
+        const float listH = std::max(S(140), ImGui::GetContentRegionAvail().y - S(46));
+        ImGui::BeginChild("##ApoEndpointList", ImVec2(-1.0f, listH), ImGuiChildFlags_None);
         for (size_t i = 0; i < apoEndpoints_.size(); ++i) {
             const auto& ep = apoEndpoints_[i];
             ImGui::PushID(static_cast<int>(i));
@@ -1822,14 +2002,18 @@ void TrayApp::drawApoEngineModal() {
         }
         ImGui::EndChild();
 
-        ImGui::Dummy(ImVec2(1, S(4)));
+        ImGui::Dummy(ImVec2(1, S(6)));
         if (ImGui::Button(L("刷新状态", "Refresh"), ImVec2(S(104), S(32)))) refreshApoStatus();
-        ImGui::SameLine(0.0f, S(8));
-        if (ImGui::Button(L("关闭", "Close"), ImVec2(S(96), S(32))) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::SameLine();
+        const float closeW = S(96);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - closeW - S(20));
+        if (drawSolidButton(L("完成", "Done"), ImVec2(closeW, S(32)), th.accent, th.accentHover, th.accentActive) ||
+            ImGui::IsKeyPressed(ImGuiKey_Escape) || clickedOutsideModal()) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
+    ImGui::PopStyleVar(2);
 }
 
 void TrayApp::drawGameManagerModal() {
@@ -1842,48 +2026,57 @@ void TrayApp::drawGameManagerModal() {
         openGameModal_ = false;
     }
 
-    ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImVec2 center = vp->GetCenter();
+    const float modalW = std::min(S(640), vp->Size.x - S(40));
+    const float modalH = std::min(S(468), vp->Size.y - S(40));
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(S(600), S(430)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(modalW, modalH), ImGuiCond_Always);
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
     if (ImGui::BeginPopupModal("##GameAutoModal", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextColored(th.textPrimary, "%s", L("游戏自动切换 EQ 配置（模式 A · 反作弊安全）",
                                                    "Auto Game EQ Switching (Mode A · Anti-Cheat Safe)"));
         ImGui::Separator();
         ImGui::Dummy(ImVec2(1, S(4)));
 
-        const float halfW = std::floor((ImGui::GetContentRegionAvail().x - S(12)) * 0.5f);
-        ImGui::BeginGroup();
-        ImGui::TextColored(th.accent, "%s", L("● 日常 / 一般模式 EQ", "● Normal Mode EQ"));
-        ImGui::SetNextItemWidth(halfW);
-        std::string normUtf8 = ConfigStore::wideToUtf8(config_.normalEqFile);
-        if (ImGui::BeginCombo("##ModalNormEq", normUtf8.c_str())) {
-            for (const auto& p : eqProfiles_) {
-                std::string u = ConfigStore::wideToUtf8(p);
-                if (ImGui::Selectable(u.c_str(), ConfigStore::toLower(p) == ConfigStore::toLower(config_.normalEqFile))) {
-                    config_.normalEqFile = p; saveConfig(); evaluateEqState(true);
-                }
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::EndGroup();
+        // 2-column table -> mathematically 100% horizontally aligned Normal EQ & Game EQ dropdowns!
+        if (ImGui::BeginTable("##EqBindTbl", 2, ImGuiTableFlags_SizingStretchSame)) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::TextColored(th.accent, "%s", L("● 日常 / 一般模式 EQ", "● Normal Mode EQ"));
+            ImGui::TableSetColumnIndex(1);
+            ImGui::TextColored(th.accentOrange, "%s", L("● 游戏运行中自动切换 EQ", "● Game Mode EQ"));
 
-        ImGui::SameLine(0.0f, S(12));
-
-        ImGui::BeginGroup();
-        ImGui::TextColored(th.accentOrange, "%s", L("● 游戏运行中自动切换 EQ", "● Game Mode EQ"));
-        ImGui::SetNextItemWidth(halfW);
-        std::string gameUtf8 = ConfigStore::wideToUtf8(config_.gameEqFile);
-        if (ImGui::BeginCombo("##ModalGameEq", gameUtf8.c_str())) {
-            for (const auto& p : eqProfiles_) {
-                std::string u = ConfigStore::wideToUtf8(p);
-                if (ImGui::Selectable(u.c_str(), ConfigStore::toLower(p) == ConfigStore::toLower(config_.gameEqFile))) {
-                    config_.gameEqFile = p; saveConfig(); evaluateEqState(true);
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            ImGui::SetNextItemWidth(-S(6));
+            std::string normUtf8 = ConfigStore::wideToUtf8(config_.normalEqFile);
+            if (ImGui::BeginCombo("##ModalNormEq", normUtf8.c_str())) {
+                for (const auto& p : eqProfiles_) {
+                    std::string u = ConfigStore::wideToUtf8(p);
+                    if (ImGui::Selectable(u.c_str(), ConfigStore::toLower(p) == ConfigStore::toLower(config_.normalEqFile))) {
+                        config_.normalEqFile = p; saveConfig(); evaluateEqState(true);
+                    }
                 }
+                ImGui::EndCombo();
             }
-            ImGui::EndCombo();
+
+            ImGui::TableSetColumnIndex(1);
+            ImGui::SetNextItemWidth(-1.0f);
+            std::string gameUtf8 = ConfigStore::wideToUtf8(config_.gameEqFile);
+            if (ImGui::BeginCombo("##ModalGameEq", gameUtf8.c_str())) {
+                for (const auto& p : eqProfiles_) {
+                    std::string u = ConfigStore::wideToUtf8(p);
+                    if (ImGui::Selectable(u.c_str(), ConfigStore::toLower(p) == ConfigStore::toLower(config_.gameEqFile))) {
+                        config_.gameEqFile = p; saveConfig(); evaluateEqState(true);
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::EndTable();
         }
-        ImGui::EndGroup();
 
         ImGui::Dummy(ImVec2(1, S(8)));
 
@@ -1900,37 +2093,120 @@ void TrayApp::drawGameManagerModal() {
 
         ImGui::Dummy(ImVec2(1, S(6)));
 
-        ImGui::BeginChild("##ModalGameList", ImVec2(-1.0f, S(210)), ImGuiChildFlags_Border);
-        int removeIdx = -1;
-        for (size_t i = 0; i < config_.gameProcesses.size(); ++i) {
-            const auto& gp = config_.gameProcesses[i];
-            bool isRun = (!activeGameName_.empty() && ConfigStore::toLower(gp) == ConfigStore::toLower(activeGameName_));
-            ImGui::PushID(static_cast<int>(i));
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(isRun ? th.accentGreen : th.textPrimary, "  %s%s",
-                               ConfigStore::wideToUtf8(gp).c_str(),
-                               isRun ? L("   [运行中]", "   [Running]") : "");
-            ImGui::SameLine(ImGui::GetContentRegionAvail().x - S(72));
-            if (drawSolidButton(L("移除", "Remove"), ImVec2(S(68), S(26)),
-                                th.accentDanger, th.accentDangerHover, th.accentDangerActive)) {
-                removeIdx = static_cast<int>(i);
+        // Responsive 4-Column Icon Card Grid (Real .exe icon + truncated name below + hover tooltip!)
+        const float gridH = std::max(S(160), ImGui::GetContentRegionAvail().y - S(46));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(12), S(12)));
+        ImGui::BeginChild("##ModalGameGrid", ImVec2(-1.0f, gridH), ImGuiChildFlags_Border);
+        if (config_.gameProcesses.empty()) {
+            ImGui::TextColored(th.textSecondary, "%s",
+                L("尚未添加任何游戏程序，点击上方按钮即可一键加入。", "No games monitored yet. Click a button above to add."));
+        } else {
+            const float availGridW = ImGui::GetContentRegionAvail().x;
+            const int cols = std::max(2, std::min(4, static_cast<int>(availGridW / S(130))));
+            const float cardGap = S(10);
+            const float cardW = std::floor((availGridW - cardGap * (cols - 1)) / static_cast<float>(cols));
+            const float cardH = S(104);
+            int removeIdx = -1;
+
+            for (size_t i = 0; i < config_.gameProcesses.size(); ++i) {
+                if (i % cols != 0) ImGui::SameLine(0.0f, cardGap);
+                const auto& gp = config_.gameProcesses[i];
+                bool isRun = (!activeGameName_.empty() && ConfigStore::toLower(gp) == ConfigStore::toLower(activeGameName_));
+                ImGui::PushID(static_cast<int>(i));
+
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, th.cardBg);
+                ImGui::PushStyleColor(ImGuiCol_Border, isRun ? th.accentGreen : th.cardBorder);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8), S(8)));
+                ImGui::BeginChild("##GameTile", ImVec2(cardW, cardH), ImGuiChildFlags_Border,
+                                  ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+
+                ImDrawList* tdl = ImGui::GetWindowDrawList();
+                ImVec2 tp = ImGui::GetWindowPos();
+                bool tileHov = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows);
+
+                // Top-left live running green dot
+                if (isRun) {
+                    tdl->AddCircleFilled(ImVec2(tp.x + S(12), tp.y + S(12)), S(4.2f), ImGui::GetColorU32(th.accentGreen), 16);
+                }
+
+                // Centered 40x40 real .exe icon (or crisp styled monogram fallback)
+                const float icoSz = S(40);
+                const float icoX = tp.x + std::floor((cardW - icoSz) * 0.5f);
+                const float icoY = tp.y + S(16);
+                ID3D11ShaderResourceView* iconSrv = getOrLoadGameIcon(gp);
+                if (iconSrv) {
+                    tdl->AddImage(reinterpret_cast<ImTextureID>(iconSrv),
+                                  ImVec2(icoX, icoY), ImVec2(icoX + icoSz, icoY + icoSz));
+                } else {
+                    // Clean high-craft monogram tile when exe isn't installed locally
+                    ImU32 badgeBg = bandNodeColor(i);
+                    tdl->AddRectFilled(ImVec2(icoX, icoY), ImVec2(icoX + icoSz, icoY + icoSz), badgeBg, S(10));
+                    std::string stemUtf8 = ConfigStore::wideToUtf8(std::filesystem::path(gp).stem().wstring());
+                    std::string initials;
+                    for (char ch : stemUtf8) {
+                        if (std::isalnum(static_cast<unsigned char>(ch))) {
+                            initials.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+                            if (initials.size() == 2) break;
+                        }
+                    }
+                    if (initials.empty()) initials = "EX";
+                    ImVec2 isz = ImGui::CalcTextSize(initials.c_str());
+                    tdl->AddText(ImVec2(icoX + (icoSz - isz.x) * 0.5f, icoY + (icoSz - isz.y) * 0.5f),
+                                 IM_COL32(255, 255, 255, 255), initials.c_str());
+                }
+
+                // Centered truncated game name below icon (with "..." for long names, full name in tooltip!)
+                std::string fullExeUtf8 = ConfigStore::wideToUtf8(gp);
+                std::string cleanStem = ConfigStore::wideToUtf8(std::filesystem::path(gp).stem().wstring());
+                if (!cleanStem.empty()) cleanStem[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(cleanStem[0])));
+                std::string dispName = truncateWithEllipsis(cleanStem, cardW - S(16));
+                ImVec2 nsz = ImGui::CalcTextSize(dispName.c_str());
+                tdl->AddText(ImVec2(tp.x + std::floor((cardW - nsz.x) * 0.5f), icoY + icoSz + S(10)),
+                             ImGui::GetColorU32(isRun ? th.accentGreen : th.textPrimary), dispName.c_str());
+
+                // Top-right crisp remove button (visible on hover for clean visual aesthetic!)
+                if (tileHov) {
+                    const float xBtnSz = S(20);
+                    ImGui::SetCursorPos(ImVec2(cardW - xBtnSz - S(6), S(6)));
+                    if (drawSolidButton("×##RmTile", ImVec2(xBtnSz, xBtnSz),
+                                        th.accentDanger, th.accentDangerHover, th.accentDangerActive)) {
+                        removeIdx = static_cast<int>(i);
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip("%s", L("移除此游戏", "Remove game"));
+                    } else {
+                        ImGui::SetTooltip("%s%s", fullExeUtf8.c_str(), isRun ? L(" (运行中)", " (Running)") : "");
+                    }
+                }
+
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(2);
+                ImGui::PopID();
             }
-            if (i + 1 < config_.gameProcesses.size()) ImGui::Separator();
-            ImGui::PopID();
-        }
-        if (removeIdx >= 0) {
-            config_.gameProcesses.erase(config_.gameProcesses.begin() + removeIdx);
-            saveConfig();
-            evaluateEqState(true);
+
+            if (removeIdx >= 0) {
+                config_.gameProcesses.erase(config_.gameProcesses.begin() + removeIdx);
+                saveConfig();
+                evaluateEqState(true);
+            }
         }
         ImGui::EndChild();
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
 
+        // Right-aligned vibrant "完成" button + click outside auto-closes!
         ImGui::Dummy(ImVec2(1, S(6)));
-        if (ImGui::Button(L("完成", "Done"), ImVec2(S(100), S(32))) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        const float doneW = S(104);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - doneW - S(20));
+        if (drawSolidButton(L("完成", "Done"), ImVec2(doneW, S(32)), th.accent, th.accentHover, th.accentActive) ||
+            ImGui::IsKeyPressed(ImGuiKey_Escape) || clickedOutsideModal()) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
+    ImGui::PopStyleVar(2);
 }
 
 void TrayApp::drawCalibWizardModal() {
@@ -1945,6 +2221,8 @@ void TrayApp::drawCalibWizardModal() {
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(S(540), S(320)), ImGuiCond_Appearing);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
 
     if (ImGui::BeginPopupModal("##CalibWizard", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
         const DspTelemetry& tel = router_.dsp().telemetry();
@@ -2052,6 +2330,7 @@ void TrayApp::drawCalibWizardModal() {
         }
         ImGui::EndPopup();
     }
+    ImGui::PopStyleVar(2);
 }
 
 void TrayApp::drawWindowPickerModal() {
@@ -2066,7 +2345,9 @@ void TrayApp::drawWindowPickerModal() {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(S(560), S(390)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(S(560), S(400)), ImGuiCond_Appearing);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
 
     if (ImGui::BeginPopupModal("##WindowPicker", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextColored(th.textPrimary, "%s", L("从当前运行中窗口一键添加游戏 (.exe)", "Add Game from Running Windows (.exe)"));
@@ -2087,19 +2368,35 @@ void TrayApp::drawWindowPickerModal() {
                 std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
                 if (low.find(flt) == std::string::npos) continue;
             }
-            if (ImGui::Selectable(combined.c_str(), false, 0, ImVec2(0, S(26)))) {
+            if (ImGui::Selectable(combined.c_str(), false, 0, ImVec2(0, S(28)))) {
+                // Grab real window icon safely via WM_GETICON / GCLP_HICON (ZERO OpenProcess!)
+                if (e.windowHandle) {
+                    HWND wh = reinterpret_cast<HWND>(e.windowHandle);
+                    DWORD_PTR res = 0;
+                    HICON hi = nullptr;
+                    if (SendMessageTimeoutW(wh, WM_GETICON, ICON_BIG, 0, SMTO_ABORTIFHUNG, 120, &res) && res) {
+                        hi = reinterpret_cast<HICON>(res);
+                    }
+                    if (!hi) hi = reinterpret_cast<HICON>(GetClassLongPtrW(wh, GCLP_HICON));
+                    if (!hi) hi = reinterpret_cast<HICON>(GetClassLongPtrW(wh, GCLP_HICONSM));
+                    if (hi) cacheIconFromHicon(ConfigStore::toLower(e.processName), hi);
+                }
                 addGameProcess(e.processName);
                 ImGui::CloseCurrentPopup();
             }
         }
         ImGui::EndChild();
 
-        ImGui::Dummy(ImVec2(1, S(4)));
-        if (ImGui::Button(L("关闭", "Close"), ImVec2(S(100), S(32))) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        ImGui::Dummy(ImVec2(1, S(6)));
+        const float closeW = S(100);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - closeW - S(20));
+        if (ImGui::Button(L("关闭", "Close"), ImVec2(closeW, S(32))) ||
+            ImGui::IsKeyPressed(ImGuiKey_Escape) || clickedOutsideModal()) {
             ImGui::CloseCurrentPopup();
         }
         ImGui::EndPopup();
     }
+    ImGui::PopStyleVar(2);
 }
 
 void TrayApp::drawSaveAsEqModal() {
@@ -2114,7 +2411,9 @@ void TrayApp::drawSaveAsEqModal() {
 
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(S(420), S(162)), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(S(420), S(172)), ImGuiCond_Appearing);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
 
     if (ImGui::BeginPopupModal("##SaveAsEq", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar)) {
         ImGui::TextColored(th.textPrimary, "%s",
@@ -2126,7 +2425,14 @@ void TrayApp::drawSaveAsEqModal() {
         bool enterPressed = ImGui::InputText("##EqNameIn", saveAsNameBuf_, sizeof(saveAsNameBuf_), ImGuiInputTextFlags_EnterReturnsTrue);
         ImGui::Dummy(ImVec2(1, S(10)));
 
-        if (drawSolidButton(L("保存", "Save"), ImVec2(S(104), S(32)), th.accent, th.accentHover, th.accentActive) || enterPressed) {
+        const float wCancel = S(92), wSave = S(104);
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - wCancel - wSave - S(28));
+        if (ImGui::Button(L("取消", "Cancel"), ImVec2(wCancel, S(32))) ||
+            ImGui::IsKeyPressed(ImGuiKey_Escape) || clickedOutsideModal()) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SameLine(0.0f, S(8));
+        if (drawSolidButton(L("保存", "Save"), ImVec2(wSave, S(32)), th.accent, th.accentHover, th.accentActive) || enterPressed) {
             std::string raw = saveAsNameBuf_;
             if (!raw.empty()) {
                 if (raw.size() < 4 || raw.substr(raw.size() - 4) != ".txt") raw += ".txt";
@@ -2136,12 +2442,101 @@ void TrayApp::drawSaveAsEqModal() {
                 ImGui::CloseCurrentPopup();
             }
         }
-        ImGui::SameLine(0.0f, S(8));
-        if (ImGui::Button(L("取消", "Cancel"), ImVec2(S(92), S(32))) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            ImGui::CloseCurrentPopup();
-        }
         ImGui::EndPopup();
     }
+    ImGui::PopStyleVar(2);
+}
+
+void TrayApp::clearGameIconCache() {
+    for (auto& kv : gameIconCache_) {
+        if (kv.second) kv.second->Release();
+    }
+    gameIconCache_.clear();
+}
+
+void TrayApp::cacheIconFromHicon(const std::wstring& exeLower, HICON hIcon) {
+    if (!d3dDevice_ || exeLower.empty() || !hIcon) return;
+    std::vector<uint8_t> rgba;
+    if (!extractHiconToRgba32(hIcon, rgba) || rgba.size() != 32 * 32 * 4) return;
+
+    // Persist 4KB icon cache under %APPDATA%\Klara\icons\<exe>.rgba
+    std::error_code ec;
+    std::filesystem::path iconDir = std::filesystem::path(ConfigStore::getConfigFilePath()).parent_path() / L"icons";
+    std::filesystem::create_directories(iconDir, ec);
+    std::ofstream out(iconDir / (exeLower + L".rgba"), std::ios::binary | std::ios::trunc);
+    if (out.is_open()) out.write(reinterpret_cast<const char*>(rgba.data()), rgba.size());
+
+    // Upload to DX11 texture
+    D3D11_TEXTURE2D_DESC td{};
+    td.Width = 32; td.Height = 32; td.MipLevels = 1; td.ArraySize = 1;
+    td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    td.SampleDesc.Count = 1;
+    td.Usage = D3D11_USAGE_DEFAULT;
+    td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA sd{rgba.data(), 32 * 4, 0};
+
+    ID3D11Texture2D* tex = nullptr;
+    if (SUCCEEDED(d3dDevice_->CreateTexture2D(&td, &sd, &tex)) && tex) {
+        ID3D11ShaderResourceView* srv = nullptr;
+        if (SUCCEEDED(d3dDevice_->CreateShaderResourceView(tex, nullptr, &srv)) && srv) {
+            auto it = gameIconCache_.find(exeLower);
+            if (it != gameIconCache_.end() && it->second) it->second->Release();
+            gameIconCache_[exeLower] = srv;
+        }
+        tex->Release();
+    }
+}
+
+void TrayApp::cacheIconFromExePath(const std::wstring& exeLower, const std::wstring& fullExePath) {
+    SHFILEINFOW sfi{};
+    if (SHGetFileInfoW(fullExePath.c_str(), 0, &sfi, sizeof(sfi), SHGFI_ICON | SHGFI_LARGEICON) && sfi.hIcon) {
+        cacheIconFromHicon(exeLower, sfi.hIcon);
+        DestroyIcon(sfi.hIcon);
+    }
+}
+
+ID3D11ShaderResourceView* TrayApp::getOrLoadGameIcon(const std::wstring& exeLower) {
+    std::wstring key = ConfigStore::toLower(exeLower);
+    auto it = gameIconCache_.find(key);
+    if (it != gameIconCache_.end()) return it->second;
+
+    // Insert nullptr sentinel first so we only try disk/registry lookup once per session
+    gameIconCache_[key] = nullptr;
+
+    // 1. Try disk icon cache (%APPDATA%\Klara\icons\<exe>.rgba)
+    std::filesystem::path cachePath = std::filesystem::path(ConfigStore::getConfigFilePath()).parent_path() / L"icons" / (key + L".rgba");
+    std::ifstream in(cachePath, std::ios::binary);
+    if (in.is_open() && d3dDevice_) {
+        std::vector<uint8_t> rgba(32 * 32 * 4);
+        in.read(reinterpret_cast<char*>(rgba.data()), rgba.size());
+        if (in.gcount() == static_cast<std::streamsize>(rgba.size())) {
+            D3D11_TEXTURE2D_DESC td{};
+            td.Width = 32; td.Height = 32; td.MipLevels = 1; td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_DEFAULT;
+            td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_SUBRESOURCE_DATA sd{rgba.data(), 32 * 4, 0};
+            ID3D11Texture2D* tex = nullptr;
+            if (SUCCEEDED(d3dDevice_->CreateTexture2D(&td, &sd, &tex)) && tex) {
+                ID3D11ShaderResourceView* srv = nullptr;
+                if (SUCCEEDED(d3dDevice_->CreateShaderResourceView(tex, nullptr, &srv)) && srv) {
+                    gameIconCache_[key] = srv;
+                }
+                tex->Release();
+            }
+            return gameIconCache_[key];
+        }
+    }
+
+    // 2. Passive registry lookup (Uninstall DisplayIcon / App Paths — ZERO OpenProcess!)
+    std::wstring regExe = findExeIconPathInRegistry(key);
+    if (!regExe.empty()) {
+        cacheIconFromExePath(key, regExe);
+        return gameIconCache_[key];
+    }
+
+    return nullptr;
 }
 
 void TrayApp::refreshApoStatus() {
@@ -2374,7 +2769,9 @@ void TrayApp::browseExeFile() {
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
     ofn.lpstrTitle = (config_.language == AppLang::EnUS) ? L"Select Game Executable (.exe)" : L"选择游戏可执行文件 (.exe)";
     if (GetOpenFileNameW(&ofn)) {
-        addGameProcess(std::filesystem::path(fileBuf).filename().wstring());
+        std::wstring exeName = std::filesystem::path(fileBuf).filename().wstring();
+        cacheIconFromExePath(ConfigStore::toLower(exeName), fileBuf);
+        addGameProcess(exeName);
     }
 }
 
