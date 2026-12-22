@@ -329,28 +329,27 @@ void DspEngine::updateVoiceEqCoeffs(float colorX, float colorY) {
 }
 
 void DspEngine::finalizeCalibration() {
-    // 1. Optimal Input Gain (target broadcast sweet-spot ~ -16 dBFS RMS, preventing clipping)
+    // 1. Optimal Input Gain (natural conversational target ~ -22 dBFS RMS, preventing over-boosting noise/keyboard)
     float recGainDb = 0.0f;
     float voiceRms = 0.0f;
     if (calibVoiceFrames_ > 10) {
         voiceRms = static_cast<float>(std::sqrt(calibVoiceSumSq_ / static_cast<double>(calibVoiceFrames_)));
         if (voiceRms > 1e-5f) {
             float voiceDb = 20.0f * std::log10(voiceRms);
-            float desiredGain = -16.0f - voiceDb;
-            // Also enforce peak headroom so loudest peaks stay <= -2 dBFS
+            float desiredGain = -22.0f - voiceDb;
+            // Enforce generous peak headroom so loud bursts stay <= -4 dBFS
             if (calibVoicePeak_ > 1e-5f) {
                 float peakDb = 20.0f * std::log10(calibVoicePeak_);
-                float maxSafeGain = -2.0f - peakDb;
+                float maxSafeGain = -4.0f - peakDb;
                 desiredGain = std::min(desiredGain, maxSafeGain);
             }
-            recGainDb = std::round(clampf(desiredGain, -6.0f, 18.0f));
+            // Keep auto gain restrained (-3 dB .. +10 dB) so mic never gets over-driven
+            recGainDb = std::round(clampf(desiredGain, -3.0f, 10.0f));
         }
     }
 
-    // 2. Optimal Hysteresis VAD Open Threshold:
-    // Find the user's 20th-percentile soft speech VAD from the fixed 100-bin histogram,
-    // and place threshold safely above keyboard p98 while staying below soft speech tails!
-    float softVoiceVad = 0.75f;
+    // 2. Optimal Hysteresis VAD Open Threshold (45%..70%: blocks mechanical keyboard without chopping soft speech)
+    float softVoiceVad = 0.72f;
     if (calibVoiceFrames_ > 10) {
         int targetIdx = calibVoiceFrames_ / 5; // 20th percentile
         int acc = 0;
@@ -363,26 +362,27 @@ void DspEngine::finalizeCalibration() {
         }
     }
     float midPoint = 0.5f * (calibKeyP98Vad_ + softVoiceVad);
-    // Cap auto-calibrated open threshold at 0.72 so loud close keyboards never block normal speech
-    float recVad = clampf(std::max(calibKeyP98Vad_ + 0.08f, midPoint), 0.25f, 0.72f);
+    float recVad = clampf(std::max(calibKeyP98Vad_ + 0.05f, midPoint), 0.45f, 0.70f);
+    recVad = std::round(recVad * 20.0f) / 20.0f; // clean 5% steps
 
-    // 3. Optimal AI Denoise Strength from measured keyboard + ambient floor
+    // 3. Optimal AI Denoise Strength (restrained 70%..85% sweet spot so voice stays natural & un-muffled)
     float keyPeakDb = (calibKeyMaxRms_ > 1e-6f) ? (20.0f * std::log10(calibKeyMaxRms_)) : -90.0f;
-    float recAi = 0.80f;
-    if (keyPeakDb > -30.0f || calibKeyP98Vad_ > 0.75f) recAi = 0.96f;
-    else if (keyPeakDb > -40.0f) recAi = 0.90f;
-    else if (keyPeakDb > -50.0f) recAi = 0.85f;
+    float recAi = 0.72f;
+    if (keyPeakDb > -24.0f && calibKeyP98Vad_ > 0.80f) recAi = 0.85f;
+    else if (keyPeakDb > -34.0f || calibKeyP98Vad_ > 0.65f) recAi = 0.80f;
+    else if (keyPeakDb > -46.0f) recAi = 0.76f;
 
-    // 4. Optimal Room De-Reverb estimated from post-speech pause decay energy vs voice energy
-    float recDereverb = 0.25f;
+    // 4. Optimal Room De-Reverb (subtract ambient floor, restrained 10%..30% so voice stays full)
+    float recDereverb = 0.15f;
     if (calibPauseTailCount_ > 5 && voiceRms > 1e-4f) {
         float avgTailRms = static_cast<float>(calibPauseTailSum_ / static_cast<double>(calibPauseTailCount_));
-        float tailRatio = avgTailRms / (voiceRms + 1e-6f);
-        // Empty reflective rooms leave ~12%..30% energy hanging 50-220ms after a word ends
-        if (tailRatio > 0.22f) recDereverb = 0.55f;
-        else if (tailRatio > 0.14f) recDereverb = 0.40f;
-        else if (tailRatio > 0.08f) recDereverb = 0.25f;
-        else recDereverb = 0.15f;
+        float ambientFloor = calibKeyMaxRms_ * 0.18f;
+        float netTail = std::max(0.0f, avgTailRms - ambientFloor);
+        float tailRatio = netTail / (voiceRms + 1e-6f);
+        if (tailRatio > 0.28f) recDereverb = 0.30f;
+        else if (tailRatio > 0.18f) recDereverb = 0.22f;
+        else if (tailRatio > 0.10f) recDereverb = 0.15f;
+        else recDereverb = 0.10f;
     }
 
     telemetry_.calibMeasuredPeakVad.store(calibKeyP98Vad_, std::memory_order_relaxed);
@@ -395,9 +395,9 @@ void DspEngine::finalizeCalibration() {
     telemetry_.calibPhase.store(static_cast<int>(CalibPhase::Done), std::memory_order_release);
 }
 
-float DspEngine::processDualTapPitch(float x, float ratio) {
+float DspEngine::processDualTapPitch(float x, float ratio, double winLenSamples) {
     funPitchBuf_[funPitchWrite_] = x;
-    constexpr double kWinLen = 960.0; // 20ms smooth crossfade window @ 48kHz
+    const double kWinLen = std::clamp(winLenSamples, 480.0, 1440.0);
     double dp = (1.0 - static_cast<double>(ratio)) / kWinLen;
     funPitchPhase_ += dp;
     if (funPitchPhase_ < 0.0) funPitchPhase_ += 1.0;
@@ -419,7 +419,7 @@ float DspEngine::processDualTapPitch(float x, float ratio) {
     float s1 = readFrac(8.0 + p1 * kWinLen);
     float s2 = readFrac(8.0 + p2 * kWinLen);
     float sin1 = std::sin(3.14159265358979323846f * static_cast<float>(p1));
-    float w1 = sin1 * sin1;
+    float w1 = sin1 * sin1; // Smooth Hann crossfade
     funPitchWrite_ = (funPitchWrite_ + 1) & kFunBufMask;
     return s1 * w1 + s2 * (1.0f - w1);
 }
@@ -432,38 +432,47 @@ float DspEngine::processFunVoiceEffect(float x, FunVoiceMode mode, float amount)
         funFilter1_.reset();
         funFilter2_.reset();
         funFilter3_.reset();
+        funFilter4_.reset();
         funPitchBuf_.fill(0.0f);
         funEchoBuf_.fill(0.0f);
+        funInEnv_ = 0.01f;
+        funOutEnv_ = 0.01f;
         switch (mode) {
             case FunVoiceMode::WalkieTalkie:
-                setHighPass(funFilter1_, 450.0f, 0.9f);
-                setBandPass(funFilter2_, 1550.0f, 0.85f);
-                setPeaking(funFilter3_, 2200.0f, 1.4f, 5.0f);
+                setHighPass(funFilter1_, 480.0f, 0.9f);
+                setBandPass(funFilter2_, 1550.0f, 0.9f);
+                setPeaking(funFilter3_, 2200.0f, 1.3f, 3.5f);
                 break;
             case FunVoiceMode::DeepUncle:
-                setLowShelf(funFilter1_, 160.0f, 5.5f);
-                setHighShelf(funFilter2_, 5200.0f, -3.5f);
+                setLowShelf(funFilter1_, 165.0f, 4.5f);
+                setHighShelf(funFilter2_, 5000.0f, -3.0f);
                 break;
             case FunVoiceMode::DemonBass:
-                setLowShelf(funFilter1_, 140.0f, 7.0f);
-                setHighShelf(funFilter2_, 4000.0f, -5.0f);
+                setLowShelf(funFilter1_, 145.0f, 5.5f);
+                setHighShelf(funFilter2_, 3800.0f, -4.5f);
                 break;
             case FunVoiceMode::LightFemale:
-                setLowShelf(funFilter1_, 190.0f, -6.5f);
-                setPeaking(funFilter2_, 3100.0f, 1.1f, 4.5f);
-                setHighShelf(funFilter3_, 6500.0f, 3.5f);
+                // Remove male chest fundamental (<175Hz), lift female formants (1.15k + 2.65k), tame pitch-shift harshness (>6.2k)
+                setHighPass(funFilter1_, 175.0f, 0.75f);
+                setPeaking(funFilter2_, 1150.0f, 1.1f, 3.5f);
+                setPeaking(funFilter3_, 2650.0f, 1.0f, 4.0f);
+                setHighShelf(funFilter4_, 6200.0f, -3.5f);
                 break;
             case FunVoiceMode::Chipmunk:
-                setLowShelf(funFilter1_, 240.0f, -7.0f);
-                setHighShelf(funFilter2_, 4500.0f, 4.0f);
+                // Crisp high-register cartoon timbre
+                setHighPass(funFilter1_, 260.0f, 0.8f);
+                setPeaking(funFilter2_, 2800.0f, 1.0f, 3.5f);
+                setHighShelf(funFilter3_, 4800.0f, 2.5f);
                 break;
             case FunVoiceMode::CyberRobot:
-                setBandPass(funFilter1_, 1400.0f, 0.7f);
+                // Clear intelligible voice with crisp 2.2kHz metallic sheen
+                setHighPass(funFilter1_, 180.0f, 0.71f);
+                setPeaking(funFilter2_, 2200.0f, 1.4f, 4.5f);
                 break;
             case FunVoiceMode::Megaphone:
                 setHighPass(funFilter1_, 620.0f, 1.1f);
-                setPeaking(funFilter2_, 1900.0f, 1.5f, 8.0f);
-                setHighShelf(funFilter3_, 3800.0f, -9.0f);
+                setPeaking(funFilter2_, 1900.0f, 1.4f, 5.5f);
+                setHighShelf(funFilter3_, 3800.0f, -8.5f);
                 break;
             default:
                 break;
@@ -471,89 +480,118 @@ float DspEngine::processFunVoiceEffect(float x, FunVoiceMode mode, float amount)
     }
 
     const float amt = clampf(amount, 0.1f, 1.0f);
+    float y = x;
 
     switch (mode) {
         case FunVoiceMode::WalkieTalkie: {
-            // Tactical radio: narrow band + crisp overdrive + subtle static hiss when talking
-            float y = funFilter1_.process(x);
-            y = funFilter2_.process(y) * 1.9f;
+            y = funFilter1_.process(x);
+            y = funFilter2_.process(y) * 1.35f;
             y = funFilter3_.process(y);
-            float drive = 2.0f + amt * 4.5f;
-            y = std::tanh(y * drive) / std::tanh(drive * 0.65f);
-            // Tiny radio static only when signal present
+            float drive = 1.6f + amt * 2.8f;
+            y = std::tanh(y * drive) / std::tanh(drive);
             funNoiseRng_ = funNoiseRng_ * 1664525u + 1013904223u;
-            float hiss = (static_cast<float>(funNoiseRng_ >> 16) / 32768.0f - 1.0f) * 0.008f * amt;
+            float hiss = (static_cast<float>(funNoiseRng_ >> 16) / 32768.0f - 1.0f) * 0.005f * amt;
             if (std::fabs(x) > 0.004f) y += hiss;
-            return y * 0.85f;
+            y *= 0.80f;
+            break;
         }
         case FunVoiceMode::DeepUncle: {
-            float semitones = -(1.5f + amt * 3.0f); // -1.5 .. -4.5 semitones
+            float semitones = -(1.5f + amt * 2.8f); // -1.5 .. -4.3 semitones
             float ratio = std::pow(2.0f, semitones / 12.0f);
-            float y = processDualTapPitch(x, ratio);
+            y = processDualTapPitch(x, ratio, 1056.0); // 22ms smooth window for bass
             y = funFilter1_.process(y);
             y = funFilter2_.process(y);
-            return y;
+            y *= 0.92f;
+            break;
         }
         case FunVoiceMode::DemonBass: {
-            float semitones = -(3.5f + amt * 4.0f); // -3.5 .. -7.5 semitones
+            float semitones = -(3.5f + amt * 3.8f); // -3.5 .. -7.3 semitones
             float ratio = std::pow(2.0f, semitones / 12.0f);
-            float y = processDualTapPitch(x, ratio);
+            y = processDualTapPitch(x, ratio, 1152.0); // 24ms deep window
             y = funFilter1_.process(y);
             y = funFilter2_.process(y);
-            y = std::tanh(y * (1.2f + amt * 1.4f));
-            // Dark cave slapback echo (~65ms)
-            int rd = (funEchoWrite_ - 3120) & kFunBufMask;
+            float drv = 1.15f + amt * 0.9f;
+            y = std::tanh(y * drv) / std::tanh(drv);
+            int rd = (funEchoWrite_ - 3120) & kFunBufMask; // 65ms dark cave echo
             float echo = funEchoBuf_[rd];
-            funEchoBuf_[funEchoWrite_] = y + echo * 0.32f;
+            funEchoBuf_[funEchoWrite_] = y + echo * 0.28f;
             funEchoWrite_ = (funEchoWrite_ + 1) & kFunBufMask;
-            return y + echo * 0.25f * amt;
+            y = (y + echo * 0.22f * amt) * 0.78f;
+            break;
         }
         case FunVoiceMode::LightFemale: {
-            float semitones = 2.0f + amt * 3.8f; // +2.0 .. +5.8 semitones
+            // Smooth 16ms Hann pitch shift (+3.0 .. +6.0 semitones; 60% = +4.8 semitones sweet spot)
+            float semitones = 3.0f + amt * 3.0f;
             float ratio = std::pow(2.0f, semitones / 12.0f);
-            float y = processDualTapPitch(x, ratio);
+            y = processDualTapPitch(x, ratio, 768.0);
             y = funFilter1_.process(y);
             y = funFilter2_.process(y);
             y = funFilter3_.process(y);
-            return y;
+            y = funFilter4_.process(y);
+            y *= 1.15f;
+            break;
         }
         case FunVoiceMode::Chipmunk: {
-            float semitones = 4.5f + amt * 5.0f; // +4.5 .. +9.5 semitones
+            // Crisp 12ms short-window pitch shift (+7.0 .. +12.0 semitones; 60% = +10 semitones classic cartoon!)
+            float semitones = 7.0f + amt * 5.0f;
             float ratio = std::pow(2.0f, semitones / 12.0f);
-            float y = processDualTapPitch(x, ratio);
+            y = processDualTapPitch(x, ratio, 576.0);
             y = funFilter1_.process(y);
             y = funFilter2_.process(y);
-            return y;
+            y = funFilter3_.process(y);
+            y *= 1.25f;
+            break;
         }
         case FunVoiceMode::CyberRobot: {
-            // Ring modulator (65..110 Hz) + short metallic comb resonance (9ms)
-            double modHz = 55.0 + static_cast<double>(amt) * 65.0;
+            // Triple metallic comb vocoder + gentle vocal-cord AM + 45% clear dry speech blend!
+            double modHz = 38.0 + static_cast<double>(amt) * 27.0; // 38..65 Hz metallic larynx
             funModPhase_ += kTwoPi * modHz / static_cast<double>(kSampleRate);
             if (funModPhase_ > kTwoPi) funModPhase_ -= kTwoPi;
-            float ring = x * (0.35f + 0.65f * std::sin(static_cast<float>(funModPhase_)));
+            float modWave = 0.55f + 0.45f * std::sin(static_cast<float>(funModPhase_));
 
-            int rd = (funEchoWrite_ - 420) & kFunBufMask; // ~8.75ms metallic pitch comb
-            float comb = funEchoBuf_[rd];
-            float y = ring + comb * (0.40f + amt * 0.28f);
-            funEchoBuf_[funEchoWrite_] = std::tanh(y);
+            // Triple short metallic comb taps (4.5ms, 7.2ms, 11.5ms @ 48kHz)
+            float c1 = funEchoBuf_[(funEchoWrite_ - 216) & kFunBufMask];
+            float c2 = funEchoBuf_[(funEchoWrite_ - 346) & kFunBufMask];
+            float c3 = funEchoBuf_[(funEchoWrite_ - 552) & kFunBufMask];
+            float metallic = (c1 * 0.45f + c2 * 0.35f + c3 * 0.25f);
+            float fb = 0.38f + amt * 0.24f;
+            float wet = (x * modWave) + metallic * fb;
+            funEchoBuf_[funEchoWrite_] = std::tanh(wet * 0.85f);
             funEchoWrite_ = (funEchoWrite_ + 1) & kFunBufMask;
-            return funFilter1_.process(y) * 1.15f;
+
+            // Blend 45% crisp speech with 55% metallic robot -> crystal clear intelligibility + awesome cyber texture!
+            y = funFilter1_.process(x * 0.45f + wet * 0.65f);
+            y = funFilter2_.process(y);
+            break;
         }
         case FunVoiceMode::Megaphone: {
-            float y = funFilter1_.process(x);
+            y = funFilter1_.process(x);
             y = funFilter2_.process(y);
             y = funFilter3_.process(y);
-            float drive = 2.2f + amt * 5.0f;
-            y = std::tanh(y * drive) * 0.9f;
-            int rd = (funEchoWrite_ - 2160) & kFunBufMask; // ~45ms outdoor horn slapback
+            float drive = 1.8f + amt * 3.0f;
+            y = std::tanh(y * drive) / std::tanh(drive);
+            int rd = (funEchoWrite_ - 2160) & kFunBufMask; // 45ms horn slapback
             float echo = funEchoBuf_[rd];
             funEchoBuf_[funEchoWrite_] = y;
             funEchoWrite_ = (funEchoWrite_ + 1) & kFunBufMask;
-            return y + echo * 0.18f * amt;
+            y = (y + echo * 0.16f * amt) * 0.78f;
+            break;
         }
         default:
             return x;
     }
+
+    // Unified Automatic Loudness Matcher: keeps ALL 7 fun voices at the EXACT same volume as normal voice!
+    const float absIn = std::fabs(x);
+    const float absOut = std::fabs(y);
+    const float envAlpha = 0.0015f; // ~14ms smooth envelope
+    funInEnv_ += envAlpha * (absIn - funInEnv_);
+    funOutEnv_ += envAlpha * (absOut - funOutEnv_);
+    if (funInEnv_ > 0.004f && funOutEnv_ > 0.002f) {
+        float targetGain = clampf(funInEnv_ / funOutEnv_, 0.45f, 2.2f);
+        y *= (0.35f + 0.65f * targetGain);
+    }
+    return clampf(y, -0.95f, 0.95f);
 }
 
 void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSamples) {

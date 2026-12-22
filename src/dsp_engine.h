@@ -171,7 +171,7 @@ private:
     void finalizeCalibration();
     void processDereverbFrame(float amount);
     float processFunVoiceEffect(float x, FunVoiceMode mode, float amount);
-    float processDualTapPitch(float x, float ratio);
+    float processDualTapPitch(float x, float ratio, double winLenSamples = 960.0);
     static void fftRadix2(std::array<std::complex<float>, kDrFftSize>& data, bool inverse);
 
     void updateVoiceEqCoeffs(float colorX, float colorY);
@@ -266,6 +266,9 @@ private:
     Biquad funFilter1_;
     Biquad funFilter2_;
     Biquad funFilter3_;
+    Biquad funFilter4_;
+    float funInEnv_ = 0.0f;
+    float funOutEnv_ = 0.0f;
     int lastFunMode_ = -1;
 
     // Stereo Studio Plate Reverb

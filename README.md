@@ -2,7 +2,7 @@
 
 > 极简、轻巧、反作弊安全的 Windows 桌面音频与麦克风处理工具（C++20 / Dear ImGui + DX11 / WASAPI）
 
-![Version](https://img.shields.io/badge/version-v1.2.2-0ea5e9)
+![Version](https://img.shields.io/badge/version-v1.2.3-0ea5e9)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
@@ -40,6 +40,7 @@
 ```
 
 ## 版本记录
+- **v1.2.3**：EQ 调音台重磅升级——频响曲线自动计入总增益（`Preamp` 中文化为「总增益」）、实时显示「峰值增益」并将超过 `0 dB` 削波风险区高亮红色与支持「一键防爆」；彩色节点 100% 精准吸附曲线并简化固定 Q 值；推子顶部 dB 与底部 Hz 支持直接点击输入；顶部栏与左右底栏像素级对齐（移除多余圆标、将开机自启收纳至顶栏与托盘菜单）；修复游戏弹窗外层滚动条、重构矢量居中 `×` 按钮，并升级注册表图标识别精准跳过反作弊程序；麦克风两步校准向导算法全面收敛防过推，趣味变声新增响度均衡并精调轻量女声/花栗鼠/机器人音质。
 - **v1.2.2**：为 `KlaraAPO.dll` 完整实现标准 **COM 聚合（`INonDelegatingUnknown` + `CoCreateFreeThreadedMarshaler`）**，彻底解决 Windows 音频引擎 `audiodg.exe` 实例化 APO 失败导致无声的问题；界面精修：版本号移至系统标题栏、消除 EQ 曲线下方竖条纹与 0 dB 紫线、优化推子顶部边距与丝滑拖拽手感、所有弹窗统一圆角与点击外侧自动关闭、游戏自动切换弹窗升级为等高表头 + 真实 `.exe` 图标卡片网格。
 - **v1.2.1**：将 `KlaraAPO.dll` 移至受信任只读目录 `C:\Program Files\Klara\` 并采用官方 `RegisterAPO()` 注册；恢复一屏左右双栏布局。
 - **v1.2.0**：引入 4x MSAA 矢量级 EQ 曲线、等宽对齐无滚动条推子、滚轮/Shift 0.1 dB 精调、高饱和悬停配色及源码全字符自动提取防缺字机制。

@@ -139,6 +139,14 @@ private:
     bool editorPreviewPending_ = false;
     ULONGLONG lastLiveApplyTick_ = 0;
     int draggingGraphBand_ = -1;
+    float draggingStartMouseY_ = 0.0f;
+    float draggingStartGainDb_ = 0.0f;
+
+    // Inline click-to-type editor directly on EQ faders (col -1 = Preamp, >=0 = band; field 0 = dB, 1 = Hz)
+    int inlineEditCol_ = -99;
+    int inlineEditField_ = 0;
+    float inlineEditVal_ = 0.0f;
+    bool inlineEditFocus_ = false;
 
     // APO live status & endpoints
     KlaraApoLiveStatus apoStatus_{};

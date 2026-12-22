@@ -228,4 +228,18 @@ float EqProfile::totalMagnitudeDb(float freqHz, bool includePreamp) const {
     return db;
 }
 
+float EqProfile::peakGainDb() const {
+    constexpr int kSteps = 256;
+    const float logMin = std::log10(20.0f);
+    const float logMax = std::log10(20000.0f);
+    float peak = -120.0f;
+    for (int i = 0; i < kSteps; ++i) {
+        float t = static_cast<float>(i) / static_cast<float>(kSteps - 1);
+        float hz = std::pow(10.0f, logMin + t * (logMax - logMin));
+        float db = totalMagnitudeDb(hz, true);
+        if (db > peak) peak = db;
+    }
+    return peak;
+}
+
 } // namespace audiohub

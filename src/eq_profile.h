@@ -33,6 +33,8 @@ struct EqProfile {
     // Exact Audio EQ Cookbook biquad frequency response magnitude (dB) at freqHz (@ 48 kHz)
     static float bandMagnitudeDb(const EqBand& band, float freqHz);
     float totalMagnitudeDb(float freqHz, bool includePreamp = false) const;
+    // Maximum response across 20..20000 Hz including Preamp (matches Equalizer APO's Peak gain!)
+    float peakGainDb() const;
 
     static const char* filterTypeCode(EqFilterType t);
     static EqFilterType parseFilterType(const std::string& token);
