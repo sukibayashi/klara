@@ -36,7 +36,8 @@ private:
     static LRESULT CALLBACK staticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
     LRESULT wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    // DirectX 11 (4x MSAA) + ImGui lifecycle
+    // DirectX 11 (4x MSAA) + ImGui lifecycle (lazy-initialized when starting minimized to tray!)
+    bool ensureUiInitialized();
     bool createDeviceD3D();
     void cleanupDeviceD3D();
     void createRenderTarget();
@@ -114,6 +115,7 @@ private:
     UINT taskbarCreatedMsg_ = 0;
 
     bool themeDirty_ = false;
+    int micBootRetryCount_ = 0;
 
     // Core subsystems
     AppConfig config_;
