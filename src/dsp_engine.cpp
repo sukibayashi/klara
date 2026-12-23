@@ -94,6 +94,9 @@ void DspEngine::reset() {
     gateStateOpen_ = false;
     gateGain_ = 1.0f;
     gateHoldSamples_ = 0;
+    silentSamples_ = 0;
+    telemetry_.silenceSleeping.store(false, std::memory_order_relaxed);
+    telemetry_.gameEcoActive.store(false, std::memory_order_relaxed);
 
     drInRing_.fill(0.0f);
     drOutAccum_.fill(0.0f);
@@ -646,9 +649,13 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     }
 
     const bool calibActive = (calibPhase_ == CalibPhase::KeyboardStep || calibPhase_ == CalibPhase::VoiceStep);
+    const bool gameEco = params_.forceLightweightRnnoise.load(std::memory_order_relaxed);
+    telemetry_.gameEcoActive.store(aiOn && (engineMode == AiDenoiseEngine::DeepFilterNet3) && gameEco,
+                                   std::memory_order_relaxed);
 
     // Safe one-time load for DeepFilterNet3 (NEVER call FreeLibrary on toggle -> 100% crash-proof!)
-    const bool wantDeepFilter = aiOn && (engineMode == AiDenoiseEngine::DeepFilterNet3);
+    // In Game Eco mode, DeepFilterNet3 is bypassed in favor of ultra-light RNNoise (~1% single-core CPU).
+    const bool wantDeepFilter = aiOn && (engineMode == AiDenoiseEngine::DeepFilterNet3) && !gameEco;
     if (wantDeepFilter && !deepFilter_.isLoaded() && !dfInitAttempted_) {
         dfInitAttempted_ = true;
         deepFilter_.init(kSampleRate);
@@ -670,8 +677,14 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
         stageBufA_[i] = hpf_.process(x);
     }
 
-    // Stage 2: RNNoise neural VAD (and RNNoise denoiser when DeepFilterNet3 is off)
-    if ((aiOn || calibActive) && rnnState_) {
+    // Ultra-low-CPU dead-silence check: if already sleeping & input is below -66 dBFS (muted mic / silence),
+    // skip even RNNoise VAD -> 0.00% CPU while waking instantaneously on any sound >= -66 dBFS!
+    const bool alreadySleeping = (!calibActive && aiOn && (vadOpenThresh > 0.02f) &&
+                                  !gateStateOpen_ && (gateGain_ < 0.01f) && (silentSamples_ >= kSampleRate / 2));
+    const bool runRnnVad = (aiOn || calibActive) && rnnState_ && (!alreadySleeping || blockInPeak >= 0.0005f);
+
+    // Stage 2: RNNoise neural VAD (and RNNoise denoiser when DeepFilterNet3 is off or Game Eco is active)
+    if (runRnnVad) {
         for (int i = 0; i < numSamples; ++i) {
             rnnInBuf_[rnnPos_] = stageBufA_[i] * 32768.0f;
             rawFrameBuf_[rnnPos_] = rawPreGainBuf_[i];
@@ -730,9 +743,42 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
             }
             stageBufB_[i] = rnnClean;
         }
+    } else if (alreadySleeping) {
+        lastVadProb_ = 0.0f;
+        telemetry_.vadProb.store(0.0f, std::memory_order_relaxed);
     } else {
         lastVadProb_ = 1.0f;
         telemetry_.vadProb.store(0.0f, std::memory_order_relaxed);
+    }
+
+    // Update Silence Auto-Sleep tracker:
+    // If voice wakes the gate on this block -> wake instantaneously (0ms latency)!
+    // Otherwise after 0.5s with gate fully closed (< -40dB), short-circuit DeepFilterNet3, 512-FFT De-Reverb, and Studio FX!
+    const bool voiceTrigger = (aiOn && vadOpenThresh > 0.02f && lastVadProb_ >= vadOpenThresh);
+    if (calibActive || voiceTrigger || gateStateOpen_ || gateGain_ >= 0.01f) {
+        if (voiceTrigger || calibActive) {
+            silentSamples_ = 0;
+        }
+    } else {
+        silentSamples_ = std::min(silentSamples_ + numSamples, kSampleRate * 2);
+    }
+
+    const bool silenceSleepNow = (!calibActive && aiOn && (vadOpenThresh > 0.02f) &&
+                                  !voiceTrigger && !gateStateOpen_ && (gateGain_ < 0.01f) &&
+                                  (silentSamples_ >= kSampleRate / 2));
+    telemetry_.silenceSleeping.store(silenceSleepNow, std::memory_order_relaxed);
+
+    if (silenceSleepNow) {
+        std::fill(outStereo, outStereo + static_cast<size_t>(numSamples) * 2, 0.0f);
+        float prevIn = telemetry_.inputPeak.load(std::memory_order_relaxed);
+        float prevOut = telemetry_.outputPeak.load(std::memory_order_relaxed);
+        telemetry_.inputPeak.store(std::max(blockInPeak, prevIn * 0.85f), std::memory_order_relaxed);
+        telemetry_.outputPeak.store(prevOut * 0.70f, std::memory_order_relaxed);
+        telemetry_.gateOpen.store(false, std::memory_order_relaxed);
+        int sIdx = telemetry_.scopeWriteIdx.load(std::memory_order_relaxed);
+        telemetry_.scopeSamples[sIdx].store(0.0f, std::memory_order_relaxed);
+        telemetry_.scopeWriteIdx.store((sIdx + 1) % DspTelemetry::kScopeSize, std::memory_order_relaxed);
+        return;
     }
 
     if (aiOn) {

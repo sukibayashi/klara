@@ -39,6 +39,7 @@ struct DspParams {
     // AI Noise Suppression + Hysteresis Keyboard Gate + Room De-Reverb
     std::atomic<bool>  aiDenoiseEnabled{true};
     std::atomic<int>   aiEngine{static_cast<int>(AiDenoiseEngine::DeepFilterNet3)};
+    std::atomic<bool>  forceLightweightRnnoise{false}; // Active during games in Plan A Game-Eco mode
     std::atomic<float> aiDenoiseStrength{0.88f}; // 0.0 - 1.0
     std::atomic<float> vadGateThreshold{0.50f};  // 0.0 - 0.95 (open threshold; close = 45% hysteresis)
     std::atomic<float> dereverbAmount{0.30f};    // 0.0 - 1.0 Room Echo Removal
@@ -68,6 +69,8 @@ struct DspTelemetry {
     std::atomic<float> vadProb{0.0f};
     std::atomic<bool>  gateOpen{false};
     std::atomic<bool>  deepFilterActive{false};
+    std::atomic<bool>  silenceSleeping{false};
+    std::atomic<bool>  gameEcoActive{false};
 
     // Compact 64-point real-time waveform scope for UI visualization
     static constexpr int kScopeSize = 64;
@@ -217,10 +220,11 @@ private:
     int calibPauseTailCount_ = 0;
     int calibFramesSinceVoice_ = 999;
 
-    // Dual-Threshold Hysteresis VAD Gate
+    // Dual-Threshold Hysteresis VAD Gate + Silence Auto-Sleep
     bool gateStateOpen_ = false;
     float gateGain_ = 1.0f;
     int gateHoldSamples_ = 0;
+    int silentSamples_ = 0;
 
     // Room De-Reverb (Late-Reverberation Suppressor)
     static constexpr int kDrDelayFrames = 12;

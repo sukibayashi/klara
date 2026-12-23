@@ -117,6 +117,7 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "input_ch_mode") cfg.inputChannelMode = static_cast<InputChannelMode>(std::clamp(std::stoi(val), 0, 2));
             else if (key == "ai_denoise_enabled") cfg.aiDenoiseEnabled = (val == "1");
             else if (key == "ai_engine") cfg.aiEngine = static_cast<AiDenoiseEngine>(std::clamp(std::stoi(val), 0, 1));
+            else if (key == "game_lightweight_mic") cfg.gameLightweightMic = (val != "0");
             else if (key == "ai_denoise_strength") cfg.aiDenoiseStrength = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "vad_gate_thresh") cfg.vadGateThreshold = std::clamp(std::stof(val), 0.0f, 0.95f);
             else if (key == "dereverb_amount") cfg.dereverbAmount = std::clamp(std::stof(val), 0.0f, 1.0f);
@@ -159,6 +160,7 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "input_ch_mode=" << static_cast<int>(cfg.inputChannelMode) << "\n";
     out << "ai_denoise_enabled=" << (cfg.aiDenoiseEnabled ? "1" : "0") << "\n";
     out << "ai_engine=" << static_cast<int>(cfg.aiEngine) << "\n";
+    out << "game_lightweight_mic=" << (cfg.gameLightweightMic ? "1" : "0") << "\n";
     out << "ai_denoise_strength=" << cfg.aiDenoiseStrength << "\n";
     out << "vad_gate_thresh=" << cfg.vadGateThreshold << "\n";
     out << "dereverb_amount=" << cfg.dereverbAmount << "\n";

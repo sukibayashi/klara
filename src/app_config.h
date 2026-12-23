@@ -42,6 +42,7 @@ struct AppConfig {
     // AI Denoise + Hysteresis Keyboard Gate + Room De-Reverb
     bool aiDenoiseEnabled = true;
     AiDenoiseEngine aiEngine = AiDenoiseEngine::DeepFilterNet3;
+    bool gameLightweightMic = true; // Auto-switch to ultra-light RNNoise while a listed game is running (Plan A)
     float aiDenoiseStrength = 0.88f;
     float vadGateThreshold = 0.50f;
     float dereverbAmount = 0.30f;

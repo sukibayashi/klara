@@ -34,10 +34,13 @@ public:
 
 private:
     static LRESULT CALLBACK staticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
+    static void CALLBACK winEventProc(HWINEVENTHOOK hHook, DWORD event, HWND hwnd,
+                                      LONG idObject, LONG idChild, DWORD dwEventThread, DWORD dwmsEventTime);
     LRESULT wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
-    // DirectX 11 (4x MSAA) + ImGui lifecycle (lazy-initialized when starting minimized to tray!)
+    // DirectX 11 (4x MSAA) + ImGui lifecycle (lazy-initialized on show, fully destroyed on hide to tray -> 0 GPU / 0 driver threads!)
     bool ensureUiInitialized();
+    void releaseUiResources();
     bool createDeviceD3D();
     void cleanupDeviceD3D();
     void createRenderTarget();
@@ -115,7 +118,10 @@ private:
     UINT taskbarCreatedMsg_ = 0;
 
     bool themeDirty_ = false;
+    bool hideToTrayPending_ = false;
     int micBootRetryCount_ = 0;
+    HWINEVENTHOOK fgEventHook_ = nullptr;
+    static TrayApp* sInstance_;
 
     // Core subsystems
     AppConfig config_;
@@ -125,6 +131,7 @@ private:
     // Live state
     bool isEqBypassed_ = false;
     bool isGameModeActive_ = false;
+    bool isAnyGameRunning_ = false;
     std::wstring activeGameName_;
     std::wstring lastErrorText_;
 

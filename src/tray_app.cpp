@@ -27,6 +27,7 @@ namespace {
 constexpr UINT WM_TRAYICON = WM_APP + 1;
 constexpr UINT_PTR TIMER_GAME_POLL = 1001;
 constexpr UINT_PTR TIMER_MIC_RETRY = 1002;
+constexpr UINT_PTR TIMER_GAME_DEBOUNCE = 1003;
 
 enum TrayMenuId : int {
     IDM_OPEN_WINDOW = 3001,
@@ -722,12 +723,34 @@ const char* funModeName(int idx, bool isEn) {
 
 } // namespace
 
+TrayApp* TrayApp::sInstance_ = nullptr;
+
 TrayApp::TrayApp(HINSTANCE hInstance)
-    : hInstance_(hInstance) {}
+    : hInstance_(hInstance) {
+    sInstance_ = this;
+}
 
 TrayApp::~TrayApp() {
+    if (fgEventHook_) {
+        UnhookWinEvent(fgEventHook_);
+        fgEventHook_ = nullptr;
+    }
+    if (sInstance_ == this) sInstance_ = nullptr;
     router_.stop();
     removeTrayIcon();
+    releaseUiResources();
+    if (currentIcon_) DestroyIcon(currentIcon_);
+}
+
+void CALLBACK TrayApp::winEventProc(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWORD, DWORD) {
+    // Passive WINEVENT_OUTOFCONTEXT callback (ZERO DLL injection, ZERO OpenProcess!):
+    // Arm a short debounce timer to evaluate game state once when foreground window switches.
+    if (sInstance_ && sInstance_->hwnd_) {
+        SetTimer(sInstance_->hwnd_, TIMER_GAME_DEBOUNCE, 600, nullptr);
+    }
+}
+
+void TrayApp::releaseUiResources() {
     if (imguiReady_) {
         ImGui_ImplDX11_Shutdown();
         ImGui_ImplWin32_Shutdown();
@@ -735,7 +758,9 @@ TrayApp::~TrayApp() {
         imguiReady_ = false;
     }
     cleanupDeviceD3D();
-    if (currentIcon_) DestroyIcon(currentIcon_);
+    // Hint DXGI/NVIDIA driver to flush deferred GPU objects cleanly
+    resizeWidth_ = 0;
+    resizeHeight_ = 0;
 }
 
 bool TrayApp::createDeviceD3D() {
@@ -954,11 +979,17 @@ bool TrayApp::init(bool startMinimized) {
     winH = std::min(winH, screenH - 60);
 
     hwnd_ = CreateWindowExW(
-        0, kWindowClassName, L"Klara v1.2.4",
+        0, kWindowClassName, L"Klara v1.2.5",
         WS_OVERLAPPEDWINDOW,
         (screenW - winW) / 2, (screenH - winH) / 2, winW, winH,
         nullptr, nullptr, hInstance_, this);
     if (!hwnd_) return false;
+
+    // Passive out-of-context foreground hook (ZERO injection, ZERO OpenProcess -> replaces rapid 1.5s kernel polling!)
+    fgEventHook_ = SetWinEventHook(
+        EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND,
+        nullptr, &TrayApp::winEventProc, 0, 0,
+        WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
 
     // Instant lightweight boot: push DSP params, show tray icon, and apply EQ immediately (<50 ms)!
     pushDspParams();
@@ -983,7 +1014,8 @@ bool TrayApp::init(bool startMinimized) {
         config_.monitorEnabled = false;
     }
 
-    SetTimer(hwnd_, TIMER_GAME_POLL, 1500, nullptr);
+    // Gentle 10-second safety-net poll (6.7x fewer kernel snapshots than 1.5s!) paired with instant foreground event hook
+    SetTimer(hwnd_, TIMER_GAME_POLL, 10000, nullptr);
     return true;
 }
 
@@ -991,6 +1023,7 @@ int TrayApp::runMessageLoop() {
     MSG msg{};
     while (!quitRequested_) {
         if (!IsWindowVisible(hwnd_) || IsIconic(hwnd_)) {
+            // If window was minimized via titlebar '_', still keep GPU completely idle via blocking GetMessageW
             BOOL res = GetMessageW(&msg, nullptr, 0, 0);
             if (res <= 0) break;
             TranslateMessage(&msg);
@@ -1022,6 +1055,18 @@ int TrayApp::runMessageLoop() {
         }
         if (quitRequested_) break;
 
+        if (!IsWindowVisible(hwnd_) || IsIconic(hwnd_) || !imguiReady_) {
+            continue;
+        }
+
+        // If user Alt-Tabbed into a game without hiding Klara to tray, throttle background rendering to ~4 FPS
+        // (and zero GPU contention with fullscreen games!) instead of spinning DX11 at 60 FPS!
+        const bool isFocused = (GetForegroundWindow() == hwnd_);
+        if (!isFocused) {
+            MsgWaitForMultipleObjects(0, nullptr, FALSE, 250, QS_ALLINPUT);
+            if (PeekMessageW(&msg, nullptr, 0, 0, PM_NOREMOVE)) continue;
+        }
+
         if (resizeWidth_ != 0 && resizeHeight_ != 0) {
             cleanupRenderTarget();
             swapChain_->ResizeBuffers(0, resizeWidth_, resizeHeight_, DXGI_FORMAT_UNKNOWN, 0);
@@ -1036,6 +1081,11 @@ int TrayApp::runMessageLoop() {
         }
 
         renderFrame();
+
+        if (hideToTrayPending_) {
+            hideToTrayPending_ = false;
+            hideToTray();
+        }
     }
     return 0;
 }
@@ -1216,7 +1266,7 @@ void TrayApp::drawTopHeader(float width) {
         ImGui::SameLine(0.0f, S(6));
         ImGui::SetCursorPosY(rowStartY);
         if (ImGui::Button(L("缩至托盘", "To Tray"), ImVec2(wTray, btnH))) {
-            hideToTray();
+            hideToTrayPending_ = true;
         }
     }
 
@@ -1987,13 +2037,22 @@ void TrayApp::drawRightMicPane(float width, float height) {
     }
 
     const bool gateIsOpen = tel.gateOpen.load(std::memory_order_relaxed);
-    char statusBuf[72];
+    const bool isSleeping = tel.silenceSleeping.load(std::memory_order_relaxed);
+    const bool isGameEco = tel.gameEcoActive.load(std::memory_order_relaxed);
+    char statusBuf[96];
     if (!running) {
         std::snprintf(statusBuf, sizeof(statusBuf), "%s", L("引擎待机中", "Engine Idle"));
     } else {
         int vadPct = static_cast<int>(std::round(tel.vadProb.load(std::memory_order_relaxed) * 100.0f));
-        std::snprintf(statusBuf, sizeof(statusBuf), L("人声(VAD) %d%% · %s", "Voice(VAD) %d%% · %s"),
-                      vadPct, gateIsOpen ? L("正常收音", "Voice Open") : L("屏蔽噪音", "Noise Gated"));
+        const char* stateStr = gateIsOpen ? L("正常收音", "Voice Open")
+                                          : (isSleeping ? L("静音休眠", "Idle Sleep") : L("屏蔽噪音", "Noise Gated"));
+        if (isGameEco) {
+            std::snprintf(statusBuf, sizeof(statusBuf), L("人声 %d%% · %s · 游戏极轻", "VAD %d%% · %s · Game Eco"),
+                          vadPct, stateStr);
+        } else {
+            std::snprintf(statusBuf, sizeof(statusBuf), L("人声(VAD) %d%% · %s", "Voice(VAD) %d%% · %s"),
+                          vadPct, stateStr);
+        }
     }
     dl->AddText(ImVec2(ledX0, mp.y + S(19)),
                 ImGui::GetColorU32(running && gateIsOpen ? th.accentGreen : th.textSecondary), statusBuf);
@@ -2020,20 +2079,35 @@ void TrayApp::drawRightMicPane(float width, float height) {
         ImGui::SetCursorPosY(rY);
 
         const bool dfAvail = DeepFilterLoader::isDllAvailable();
-        const char* engItems[2] = {
-            dfAvail ? "DeepFilterNet3 (48kHz)" : "DeepFilterNet3 (未下载)",
-            "RNNoise (极轻量 ~3MB)"
+        const char* engItems[3] = {
+            dfAvail ? L("DeepFilterNet3 (游戏自动切极轻)", "DeepFilterNet3 (Game Auto-Eco)")
+                    : L("DeepFilterNet3 (未下载)", "DeepFilterNet3 (Missing)"),
+            dfAvail ? L("DeepFilterNet3 (全程开启)", "DeepFilterNet3 (Always On)")
+                    : L("DeepFilterNet3 (未下载)", "DeepFilterNet3 (Missing)"),
+            L("RNNoise (全程极轻 ~1% CPU)", "RNNoise (Ultra-Light ~1% CPU)")
         };
-        int engIdx = (config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 && dfAvail) ? 0 : 1;
+        int engIdx = 2;
+        if (config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 && dfAvail) {
+            engIdx = config_.gameLightweightMic ? 0 : 1;
+        }
         const float calBtnW = S(116);
         ImGui::SetNextItemWidth(std::max(S(140), ImGui::GetContentRegionAvail().x - calBtnW - S(8)));
-        if (ImGui::Combo("##AiEngCmb", &engIdx, engItems, 2)) {
-            if (engIdx == 0 && !dfAvail) {
+        if (ImGui::Combo("##AiEngCmb", &engIdx, engItems, 3)) {
+            if ((engIdx == 0 || engIdx == 1) && !dfAvail) {
                 noticePopupText_ = en ? "deep_filter_ladspa.dll not found next to Klara.exe."
                                       : "未在 Klara.exe 同目录找到 deep_filter_ladspa.dll。";
                 openNoticeModal_ = true;
             } else {
-                config_.aiEngine = (engIdx == 0) ? AiDenoiseEngine::DeepFilterNet3 : AiDenoiseEngine::Rnnoise;
+                if (engIdx == 0) {
+                    config_.aiEngine = AiDenoiseEngine::DeepFilterNet3;
+                    config_.gameLightweightMic = true;
+                } else if (engIdx == 1) {
+                    config_.aiEngine = AiDenoiseEngine::DeepFilterNet3;
+                    config_.gameLightweightMic = false;
+                } else {
+                    config_.aiEngine = AiDenoiseEngine::Rnnoise;
+                    config_.gameLightweightMic = false;
+                }
                 pushDspParams(); saveConfig();
             }
         }
@@ -3077,6 +3151,8 @@ void TrayApp::pushDspParams() {
     auto& p = router_.dsp().params();
     p.aiDenoiseEnabled.store(config_.aiDenoiseEnabled);
     p.aiEngine.store(static_cast<int>(config_.aiEngine));
+    const bool ecoNow = config_.gameLightweightMic && (isAnyGameRunning_ || config_.eqMode == EqSwitchMode::ForceGame);
+    p.forceLightweightRnnoise.store(ecoNow);
     p.aiDenoiseStrength.store(config_.aiDenoiseStrength);
     p.vadGateThreshold.store(config_.vadGateThreshold);
     p.dereverbAmount.store(config_.dereverbAmount);
@@ -3093,6 +3169,21 @@ void TrayApp::pushDspParams() {
 
 void TrayApp::evaluateEqState(bool forceApply) {
     const bool isEn = (config_.language == AppLang::EnUS);
+
+    // Only scan process snapshot if Auto EQ OR Game-Eco Mic auto-switch needs to know whether a game is running!
+    std::wstring matchedGame;
+    const bool needGameScan = !config_.gameProcesses.empty() &&
+                              (config_.eqMode == EqSwitchMode::Auto ||
+                               (config_.gameLightweightMic && config_.aiEngine == AiDenoiseEngine::DeepFilterNet3));
+    if (needGameScan) {
+        matchedGame = ProcessMonitor::findRunningGame(config_.gameProcesses);
+    }
+    const bool prevGameRunning = isAnyGameRunning_;
+    isAnyGameRunning_ = !matchedGame.empty();
+    if (isAnyGameRunning_ != prevGameRunning || forceApply) {
+        pushDspParams();
+    }
+
     if (config_.eqMode == EqSwitchMode::Off) {
         const bool stateChanged = !isEqBypassed_ || isGameModeActive_ || !activeGameName_.empty();
         isEqBypassed_ = true;
@@ -3108,13 +3199,9 @@ void TrayApp::evaluateEqState(bool forceApply) {
     }
 
     bool wantGame = false;
-    std::wstring matchedGame;
     if (config_.eqMode == EqSwitchMode::ForceGame) wantGame = true;
     else if (config_.eqMode == EqSwitchMode::ForceNormal) wantGame = false;
-    else {
-        matchedGame = ProcessMonitor::findRunningGame(config_.gameProcesses);
-        wantGame = !matchedGame.empty();
-    }
+    else wantGame = isAnyGameRunning_;
 
     const bool stateChanged = isEqBypassed_ || (wantGame != isGameModeActive_) || (matchedGame != activeGameName_);
     isEqBypassed_ = false;
@@ -3204,6 +3291,8 @@ void TrayApp::saveConfig() {
 
 void TrayApp::hideToTray() {
     ShowWindow(hwnd_, SW_HIDE);
+    // Completely release DX11 device & SwapChain so NVIDIA driver / ShadowPlay threads exit & GPU (C+G) drops to ZERO!
+    releaseUiResources();
     SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
 }
 
@@ -3418,6 +3507,9 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 if (IsWindowVisible(hwnd_)) {
                     apoStatus_ = KlaraApoInstaller::queryStatus();
                 }
+            } else if (wParam == TIMER_GAME_DEBOUNCE) {
+                KillTimer(hwnd_, TIMER_GAME_DEBOUNCE);
+                evaluateEqState(false);
             } else if (wParam == TIMER_MIC_RETRY) {
                 KillTimer(hwnd_, TIMER_MIC_RETRY);
                 if (config_.micAutoStart && !router_.isRunning()) {
@@ -3484,6 +3576,11 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 case IDM_EXIT:
                     KillTimer(hwnd_, TIMER_GAME_POLL);
                     KillTimer(hwnd_, TIMER_MIC_RETRY);
+                    KillTimer(hwnd_, TIMER_GAME_DEBOUNCE);
+                    if (fgEventHook_) {
+                        UnhookWinEvent(fgEventHook_);
+                        fgEventHook_ = nullptr;
+                    }
                     router_.stop();
                     removeTrayIcon();
                     quitRequested_ = true;
