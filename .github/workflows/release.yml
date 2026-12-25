@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,7 +19,22 @@ jobs:
       - name: Configure & Build Release x64
         shell: powershell
         run: |
-          powershell -ExecutionPolicy Bypass -File .\build.ps1
+          $ErrorActionPreference = 'Stop'
+          cmake --version
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "::error::CMake configure failed with exit code $LASTEXITCODE"
+            exit $LASTEXITCODE
+          }
+          $out = & cmake --build build --config Release 2>&1
+          $out | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) {
+            $errLines = ($out | Select-String -Pattern "error " | Select-Object -First 8) -join " | "
+            Write-Host "::error::Build failed: $errLines"
+            exit $LASTEXITCODE
+          }
+          Copy-Item -Path "build\Release\Klara.exe" -Destination "Klara.exe" -Force
+          Copy-Item -Path "build\Release\KlaraAPO.dll" -Destination "KlaraAPO.dll" -Force
 
       - name: Publish GitHub Release with Klara.exe & KlaraAPO.dll
         if: startsWith(github.ref, 'refs/tags/v')
