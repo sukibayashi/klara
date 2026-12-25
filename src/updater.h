@@ -18,7 +18,7 @@ struct UpdateReleaseInfo {
 
 class AppUpdater {
 public:
-    static constexpr const char* kCurrentVersion = "1.4.1";
+    static constexpr const char* kCurrentVersion = "1.4.2";
     static constexpr const wchar_t* kGithubRepoUrl = L"https://github.com/sukibayashi/klara";
     static constexpr const wchar_t* kBilibiliUrl = L"https://space.bilibili.com/290636";
 

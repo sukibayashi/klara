@@ -89,6 +89,15 @@ private:
     void livePreviewEditorEq();
     void saveEditorEq(const std::wstring& targetName);
     void deleteEditorEq();
+    void pushEqUndoSnapshot();
+    bool undoEqEdit();
+    bool redoEqEdit();
+    void sortEqBandsKeepSelection();
+    void refreshClipboardEqAvailability();
+    bool tryPasteEqFromClipboard(bool showErrorNotice);
+    void savePasteDraftCache();
+    void loadPasteDraftCacheIfAny();
+    void clearPasteDraftCache();
     void refreshApoStatus();
     void runApoAction(bool isInstall, const std::wstring& targetGuid);
 
@@ -178,19 +187,24 @@ private:
     float draggingStartMouseY_ = 0.0f;
     float draggingStartGainDb_ = 0.0f;
 
-    // Inline click-to-type editor directly on EQ faders (col -1 = Preamp, >=0 = band; field 0 = dB, 1 = Hz)
+    // Inline click-to-type editor directly on EQ faders (col -1 = Preamp, >=0 = band; field 0 = dB, 1 = Hz, 2 = Q)
     int inlineEditCol_ = -99;
     int inlineEditField_ = 0;
     float inlineEditVal_ = 0.0f;
     char inlineEditBuf_[32] = {};
     bool inlineEditFocus_ = false;
-    bool openConfigMenu_ = false;
+    bool showQFactor_ = true;
+    bool hasUnsavedPasteDraft_ = false;
+    std::wstring pasteDraftSuggestedName_;
+    DWORD lastClipboardSeq_ = 0xFFFFFFFFu;
+    bool clipboardHasValidEq_ = false;
+    std::vector<EqProfile> eqUndoStack_;
+    std::vector<EqProfile> eqRedoStack_;
+    ULONGLONG lastWheelUndoTick_ = 0;
+    int lastWheelUndoCol_ = -99;
     float cfgMenuAnchorX_ = 0.0f;
     float cfgMenuAnchorY_ = 0.0f;
     float voiceMasterIntensity_ = 0.72f;
-    bool openVoiceFineTune_ = false;
-    float voiceFineAnchorX_ = 0.0f;
-    float voiceFineAnchorY_ = 0.0f;
 
     // APO live status & endpoints
     KlaraApoLiveStatus apoStatus_{};
@@ -203,6 +217,7 @@ private:
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
     bool calibKeyReadyWait_ = false;
+    ULONGLONG calibVoiceStepEnteredTick_ = 0;
     CalibPhase calibUiPhase_ = CalibPhase::Idle;
     int calibKeyHits_ = 0;
     bool calibNeedMoreVoice_ = false;

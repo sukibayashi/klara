@@ -332,27 +332,26 @@ void DspEngine::updateVoiceEqCoeffs(float colorX, float colorY) {
 }
 
 void DspEngine::finalizeCalibration() {
-    // 1. Optimal Input Gain (natural conversational target ~ -22 dBFS RMS, preventing over-boosting noise/keyboard)
-    float recGainDb = 0.0f;
+    // 1. Optimal Input Gain (natural conversational target ~ -25 dBFS RMS, restrained -2..+6 dB so small voices stay clear without noise boost)
+    float recGainDb = 1.0f;
     float voiceRms = 0.0f;
     if (calibVoiceFrames_ > 10) {
         voiceRms = static_cast<float>(std::sqrt(calibVoiceSumSq_ / static_cast<double>(calibVoiceFrames_)));
         if (voiceRms > 1e-5f) {
             float voiceDb = 20.0f * std::log10(voiceRms);
-            float desiredGain = -22.0f - voiceDb;
-            // Enforce generous peak headroom so loud bursts stay <= -4 dBFS
+            float desiredGain = -25.0f - voiceDb;
+            // Enforce generous peak headroom so loud bursts stay <= -6 dBFS
             if (calibVoicePeak_ > 1e-5f) {
                 float peakDb = 20.0f * std::log10(calibVoicePeak_);
-                float maxSafeGain = -4.0f - peakDb;
+                float maxSafeGain = -6.0f - peakDb;
                 desiredGain = std::min(desiredGain, maxSafeGain);
             }
-            // Keep auto gain restrained (-3 dB .. +10 dB) so mic never gets over-driven
-            recGainDb = std::round(clampf(desiredGain, -3.0f, 10.0f));
+            recGainDb = std::round(clampf(desiredGain, -2.0f, 6.0f));
         }
     }
 
-    // 2. Optimal Hysteresis VAD Open Threshold (45%..70%: blocks mechanical keyboard without chopping soft speech)
-    float softVoiceVad = 0.72f;
+    // 2. Optimal Hysteresis VAD Open Threshold (50%..65%: blocks mechanical keyboard while preserving soft whispered speech)
+    float softVoiceVad = 0.68f;
     if (calibVoiceFrames_ > 10) {
         int targetIdx = calibVoiceFrames_ / 5; // 20th percentile
         int acc = 0;
@@ -365,25 +364,26 @@ void DspEngine::finalizeCalibration() {
         }
     }
     float midPoint = 0.5f * (calibKeyP98Vad_ + softVoiceVad);
-    float recVad = clampf(std::max(calibKeyP98Vad_ + 0.05f, midPoint), 0.45f, 0.70f);
+    float recVad = clampf(std::max(calibKeyP98Vad_ + 0.04f, midPoint), 0.50f, 0.65f);
     recVad = std::round(recVad * 20.0f) / 20.0f; // clean 5% steps
 
-    // 3. Optimal AI Denoise Strength (restrained 70%..85% sweet spot so voice stays natural & un-muffled)
+    // 3. Optimal AI Denoise Strength (gentle 35%..55% sweet spot: removes fan/key noise while preserving natural soft voice detail!)
     float keyPeakDb = (calibKeyMaxRms_ > 1e-6f) ? (20.0f * std::log10(calibKeyMaxRms_)) : -90.0f;
-    float recAi = 0.72f;
-    if (keyPeakDb > -24.0f && calibKeyP98Vad_ > 0.80f) recAi = 0.85f;
-    else if (keyPeakDb > -34.0f || calibKeyP98Vad_ > 0.65f) recAi = 0.80f;
-    else if (keyPeakDb > -46.0f) recAi = 0.76f;
+    float recAi = 0.40f;
+    if (keyPeakDb > -22.0f && calibKeyP98Vad_ > 0.78f) recAi = 0.55f;
+    else if (keyPeakDb > -30.0f || calibKeyP98Vad_ > 0.62f) recAi = 0.45f;
+    else if (keyPeakDb > -42.0f) recAi = 0.40f;
+    else recAi = 0.35f;
 
-    // 4. Optimal Room De-Reverb (subtract ambient floor, restrained 10%..30% so voice stays full)
+    // 4. Optimal Room De-Reverb (restrained 10%..25%, natural baseline 15%)
     float recDereverb = 0.15f;
     if (calibPauseTailCount_ > 5 && voiceRms > 1e-4f) {
         float avgTailRms = static_cast<float>(calibPauseTailSum_ / static_cast<double>(calibPauseTailCount_));
         float ambientFloor = calibKeyMaxRms_ * 0.18f;
         float netTail = std::max(0.0f, avgTailRms - ambientFloor);
         float tailRatio = netTail / (voiceRms + 1e-6f);
-        if (tailRatio > 0.28f) recDereverb = 0.30f;
-        else if (tailRatio > 0.18f) recDereverb = 0.22f;
+        if (tailRatio > 0.28f) recDereverb = 0.25f;
+        else if (tailRatio > 0.18f) recDereverb = 0.20f;
         else if (tailRatio > 0.10f) recDereverb = 0.15f;
         else recDereverb = 0.10f;
     }
@@ -721,8 +721,8 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
                     }
                 } else if (calibPhase_ == CalibPhase::VoiceStep) {
                     telemetry_.calibVoiceLevel.store(rawPeak, std::memory_order_relaxed);
-                    // Independent loose speech detection during quiet poem reading (NEVER tied to loud keyboard VAD!)
-                    bool isSpeechFrame = (rawRms > 0.0012f && lastVadProb_ >= 0.18f) || (rawRms > 0.006f);
+                    // Require genuine speech VAD + audible level so stray keyboard thuds NEVER count as spoken words!
+                    bool isSpeechFrame = (rawRms > 0.0020f && lastVadProb_ >= 0.35f);
                     if (isSpeechFrame) {
                         calibVoiceSumSq_ += static_cast<double>(rawRms) * static_cast<double>(rawRms);
                         ++calibVoiceFrames_;
