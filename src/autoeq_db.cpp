@@ -204,8 +204,10 @@ bool AutoEqDb::loadOrFetchIndex(std::vector<AutoEqEntry>& outEntries, bool force
     }
 
     if (md.size() < 2000) {
-        // Prefer jsDelivr CDN (fast direct access in Mainland China!) -> fallback to raw.githubusercontent.com
-        const wchar_t* urls[2] = {
+        // Primary: user's own fork sukibayashi/AutoEq via jsDelivr China-friendly CDN -> GitHub raw -> upstream mirror
+        const wchar_t* urls[4] = {
+            L"https://cdn.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/INDEX.md",
+            L"https://raw.githubusercontent.com/sukibayashi/AutoEq/master/results/INDEX.md",
             L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/INDEX.md",
             L"https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/INDEX.md"
         };
@@ -324,9 +326,22 @@ bool AutoEqDb::fetchProfile(const AutoEqEntry& entry, EqProfile& outNormalEq, st
 
     std::string eqText;
     std::wstring relW = ConfigStore::utf8ToWide(entry.relPath);
-    std::wstring urls[2] = {
-        L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/ParametricEQ.txt",
-        L"https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/" + relW + L"/ParametricEQ.txt"
+    // AutoEq names every parametric EQ file "<HeadphoneName> ParametricEQ.txt" (URL-encoded as "<lastSeg>%20ParametricEQ.txt")
+    std::wstring lastSeg = relW;
+    size_t slashPos = relW.rfind(L'/');
+    if (slashPos != std::wstring::npos && slashPos + 1 < relW.size()) {
+        lastSeg = relW.substr(slashPos + 1);
+    }
+    std::wstring fileNamed = lastSeg + L"%20ParametricEQ.txt";
+
+    // Primary: user's own sukibayashi/AutoEq fork (jsDelivr CDN -> GitHub raw), with upstream mirror + bare filename fallback
+    std::wstring urls[6] = {
+        L"https://cdn.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/" + fileNamed,
+        L"https://raw.githubusercontent.com/sukibayashi/AutoEq/master/results/" + relW + L"/" + fileNamed,
+        L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/" + fileNamed,
+        L"https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/" + relW + L"/" + fileNamed,
+        L"https://cdn.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/ParametricEQ.txt",
+        L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/ParametricEQ.txt"
     };
     for (const auto& u : urls) {
         if (AppUpdater::httpGetToString(u, eqText, 9000) && eqText.find("Filter") != std::string::npos) {

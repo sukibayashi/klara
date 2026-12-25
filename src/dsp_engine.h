@@ -202,8 +202,8 @@ private:
     int rnnPos_ = 0;
     float lastVadProb_ = 0.0f;
 
-    // 2-Step Guided Calibration state (fixed ~2 KB RAM regardless of reading duration!)
-    static constexpr int kCalibKeyFrames = 400; // 4.0 seconds
+    // 2-Step Guided Calibration state (fixed ~3 KB RAM regardless of reading duration!)
+    static constexpr int kCalibKeyFrames = 600; // 6.0 seconds
     CalibPhase calibPhase_ = CalibPhase::Idle;
     std::array<float, kCalibKeyFrames> calibKeyVads_{};
     int calibKeyDone_ = 0;

@@ -182,7 +182,15 @@ private:
     int inlineEditCol_ = -99;
     int inlineEditField_ = 0;
     float inlineEditVal_ = 0.0f;
+    char inlineEditBuf_[32] = {};
     bool inlineEditFocus_ = false;
+    bool openConfigMenu_ = false;
+    float cfgMenuAnchorX_ = 0.0f;
+    float cfgMenuAnchorY_ = 0.0f;
+    float voiceMasterIntensity_ = 0.72f;
+    bool openVoiceFineTune_ = false;
+    float voiceFineAnchorX_ = 0.0f;
+    float voiceFineAnchorY_ = 0.0f;
 
     // APO live status & endpoints
     KlaraApoLiveStatus apoStatus_{};
@@ -194,6 +202,7 @@ private:
 
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
+    bool calibKeyReadyWait_ = false;
     CalibPhase calibUiPhase_ = CalibPhase::Idle;
     int calibKeyHits_ = 0;
     bool calibNeedMoreVoice_ = false;
