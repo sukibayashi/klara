@@ -73,6 +73,7 @@ private:
     void drawAboutModal();
     void drawUpdateModal();
     void drawHeadphoneMatchModal();
+    void drawOnboardingOverlay();
 
     // Background async helpers (Update check/download + AutoEq 5000+ DB + Config export/import)
     std::string effectiveVersion() const { return versionOverride_.empty() ? AppUpdater::kCurrentVersion : versionOverride_; }
@@ -84,7 +85,34 @@ private:
     void importFullConfig();
     void markVoiceCustom();
 
-    // EQ editor & APO helpers
+    // Global Undo/Redo snapshot covering BOTH Left EQ & Right Mic Studio (including Two-Step Calibration!)
+    struct GlobalUndoSnapshot {
+        EqProfile eq;
+        bool hasUnsavedDraft = false;
+        std::wstring draftName;
+        bool aiDenoiseEnabled = true;
+        AiDenoiseEngine aiEngine = AiDenoiseEngine::DeepFilterNet3;
+        bool gameLightweightMic = true;
+        float aiDenoiseStrength = 0.40f;
+        float vadGateThreshold = 0.60f;
+        float dereverbAmount = 0.15f;
+        float inputGainDb = 1.0f;
+        bool voiceFxEnabled = true;
+        int voicePresetIdx = 4;
+        float voiceMasterIntensity = 0.72f;
+        float colorX = -0.15f;
+        float colorY = 0.22f;
+        float warmthAmount = 0.35f;
+        float deEsserAmount = 0.50f;
+        float compAmount = 0.35f;
+        FunVoiceMode funVoiceMode = FunVoiceMode::Off;
+        float funVoiceAmount = 0.60f;
+    };
+
+    GlobalUndoSnapshot captureGlobalSnapshot() const;
+    void restoreGlobalSnapshot(const GlobalUndoSnapshot& snap);
+
+    // EQ & Global editor helpers
     void loadProfileIntoEditor(const std::wstring& fileName);
     void livePreviewEditorEq();
     void saveEditorEq(const std::wstring& targetName);
@@ -193,18 +221,26 @@ private:
     float inlineEditVal_ = 0.0f;
     char inlineEditBuf_[32] = {};
     bool inlineEditFocus_ = false;
-    bool showQFactor_ = true;
     bool hasUnsavedPasteDraft_ = false;
     std::wstring pasteDraftSuggestedName_;
     DWORD lastClipboardSeq_ = 0xFFFFFFFFu;
     bool clipboardHasValidEq_ = false;
-    std::vector<EqProfile> eqUndoStack_;
-    std::vector<EqProfile> eqRedoStack_;
+    std::vector<GlobalUndoSnapshot> undoStack_;
+    std::vector<GlobalUndoSnapshot> redoStack_;
     ULONGLONG lastWheelUndoTick_ = 0;
     int lastWheelUndoCol_ = -99;
+    bool micDragUndoPending_ = false;
     float cfgMenuAnchorX_ = 0.0f;
     float cfgMenuAnchorY_ = 0.0f;
     float voiceMasterIntensity_ = 0.72f;
+
+    // Interactive 4-Step Spotlight Onboarding Guide state & live UI anchor rectangles
+    bool onboardingActive_ = false;
+    int onboardingStep_ = 0;
+    float rectApo_[4] = {};
+    float rectLeftEq_[4] = {};
+    float rectMicTop_[4] = {};
+    float rectMicBot_[4] = {};
 
     // APO live status & endpoints
     KlaraApoLiveStatus apoStatus_{};
@@ -217,6 +253,7 @@ private:
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
     bool calibKeyReadyWait_ = false;
+    bool calibVoiceWaitEnterRelease_ = false;
     ULONGLONG calibVoiceStepEnteredTick_ = 0;
     CalibPhase calibUiPhase_ = CalibPhase::Idle;
     int calibKeyHits_ = 0;

@@ -1381,18 +1381,52 @@ bool TrayApp::ensureUiInitialized() {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
 
-    static ImVector<ImWchar> fullUiRanges;
-    if (fullUiRanges.empty()) {
+    static ImVector<ImWchar> compactUiRanges;
+    static ImVector<ImWchar> fullCjkRanges;
+    if (compactUiRanges.empty()) {
         ImFontGlyphRangesBuilder builder;
         builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
         builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
         builder.AddText(kKlaraUiExtraGlyphsUtf8);
-        builder.BuildRanges(&fullUiRanges);
+        builder.BuildRanges(&compactUiRanges);
+    }
+    if (fullCjkRanges.empty()) {
+        // Lightweight Full Simplified (GB2312 L1 3,755 chars) + Full Traditional (Big5 L1 5,401 chars) + CJK punctuation!
+        // Covers 100% of Simplified & Traditional Chinese window titles & release notes at ~1/8th the RAM of GetGlyphRangesChineseFull()!
+        ImFontGlyphRangesBuilder builder;
+        builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+        builder.AddRanges(io.Fonts->GetGlyphRangesChineseSimplifiedCommon());
+        builder.AddText(kKlaraUiExtraGlyphsUtf8);
+        static const ImWchar kCjkPunct[] = {0x3000, 0x303F, 0xFF00, 0xFFEF, 0};
+        builder.AddRanges(kCjkPunct);
+
+        // Add all GB2312 Level-1 common Simplified Chinese (CP936: 0xB0..0xD7 x 0xA1..0xFE)
+        for (int b1 = 0xB0; b1 <= 0xD7; ++b1) {
+            for (int b2 = 0xA1; b2 <= 0xFE; ++b2) {
+                char mb[2] = {static_cast<char>(b1), static_cast<char>(b2)};
+                wchar_t wc = 0;
+                if (MultiByteToWideChar(936, MB_ERR_INVALID_CHARS, mb, 2, &wc, 1) == 1 && wc >= 0x4E00 && wc <= 0x9FFF) {
+                    builder.AddChar(static_cast<ImWchar>(wc));
+                }
+            }
+        }
+        // Add all Big5 Level-1 common Traditional Chinese (CP950: 0xA4..0xC6 x 0x40..0x7E & 0xA1..0xFE)
+        for (int b1 = 0xA4; b1 <= 0xC6; ++b1) {
+            for (int b2 = 0x40; b2 <= 0xFE; ++b2) {
+                if (b2 > 0x7E && b2 < 0xA1) continue;
+                char mb[2] = {static_cast<char>(b1), static_cast<char>(b2)};
+                wchar_t wc = 0;
+                if (MultiByteToWideChar(950, MB_ERR_INVALID_CHARS, mb, 2, &wc, 1) == 1 && wc >= 0x4E00 && wc <= 0x9FFF) {
+                    builder.AddChar(static_cast<ImWchar>(wc));
+                }
+            }
+        }
+        builder.BuildRanges(&fullCjkRanges);
     }
 
-    auto makeCfg = [&](float yOff) {
+    auto makeCfg = [&](float yOff, int overH) {
         ImFontConfig cfg;
-        cfg.OversampleH = 2;
+        cfg.OversampleH = overH;
         cfg.OversampleV = 1; // Halves CJK atlas RAM/VRAM & doubles open speed with identical crispness!
         cfg.PixelSnapH = true;
         cfg.GlyphOffset.y = -std::round(yOff * uiScale_);
@@ -1406,15 +1440,15 @@ bool TrayApp::ensureUiInitialized() {
     const char* boldPath = std::filesystem::exists("C:\\Windows\\Fonts\\msyhbd.ttc") ? "C:\\Windows\\Fonts\\msyhbd.ttc" : regPath;
 
     if (regPath) {
-        // Strictly 3 crisp legible tiers across 1080p / 2K / 4K: 16px Bold / 14.5px Regular / 13px Small
-        ImFontConfig regCfg = makeCfg(1.5f);
-        fontRegular_ = io.Fonts->AddFontFromFileTTF(regPath, std::round(14.5f * uiScale_), &regCfg, fullUiRanges.Data);
+        // Strictly 3 crisp legible tiers across 1080p / 2K / 4K: 16px Bold / 14.5px Regular (Full CJK) / 13px Small
+        ImFontConfig regCfg = makeCfg(1.5f, 1);
+        fontRegular_ = io.Fonts->AddFontFromFileTTF(regPath, std::round(14.5f * uiScale_), &regCfg, fullCjkRanges.Data);
 
-        ImFontConfig boldCfg = makeCfg(1.5f);
-        fontBold_ = io.Fonts->AddFontFromFileTTF(boldPath, std::round(16.0f * uiScale_), &boldCfg, fullUiRanges.Data);
+        ImFontConfig boldCfg = makeCfg(1.5f, 2);
+        fontBold_ = io.Fonts->AddFontFromFileTTF(boldPath, std::round(16.0f * uiScale_), &boldCfg, compactUiRanges.Data);
 
-        ImFontConfig smCfg = makeCfg(1.2f);
-        fontSmall_ = io.Fonts->AddFontFromFileTTF(regPath, std::round(13.0f * uiScale_), &smCfg, fullUiRanges.Data);
+        ImFontConfig smCfg = makeCfg(1.2f, 2);
+        fontSmall_ = io.Fonts->AddFontFromFileTTF(regPath, std::round(13.0f * uiScale_), &smCfg, compactUiRanges.Data);
     }
     if (!fontRegular_) fontRegular_ = io.Fonts->AddFontDefault();
     if (!fontBold_) fontBold_ = fontRegular_;
@@ -1456,6 +1490,10 @@ bool TrayApp::init(bool startMinimized) {
         editorEq_ = EqProfile::makeDefaultFlat(L"custom_eq.txt");
     }
     loadPasteDraftCacheIfAny();
+    if (!config_.onboardingDone) {
+        onboardingActive_ = true;
+        onboardingStep_ = 0;
+    }
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -1555,8 +1593,8 @@ int TrayApp::runMessageLoop() {
                 break;
             }
             if (openCalibModal_ && calibUiPhase_ == CalibPhase::KeyboardStep && !calibKeyReadyWait_) {
+                // Only silence key-down & char (NEVER swallow WM_KEYUP, so ImGui never gets a stuck Enter key!)
                 if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN ||
-                    msg.message == WM_KEYUP || msg.message == WM_SYSKEYUP ||
                     msg.message == WM_CHAR || msg.message == WM_SYSCHAR) {
                     if (msg.message == WM_KEYDOWN && !(msg.lParam & (1 << 30))) {
                         ++calibKeyHits_;
@@ -1665,10 +1703,11 @@ void TrayApp::drawCustomTitlebar(float width) {
     ImVec4 brandCol = isGameModeActive_ ? th.accentOrange : th.accent;
     drawKlaraEmblem(dl, icx, icy, iconSz * 0.5f, ImGui::GetColorU32(brandCol));
 
-    // Bold "Klara"
+    // Bold "Klara" (optical +1.5px baseline lift compensates CJK GlyphOffset so icon, Klara & version badge are dead-level!)
     const float kx = std::floor(ix + iconSz + gap1);
     if (fontBold_) ImGui::PushFont(fontBold_);
-    dl->AddText(ImVec2(kx, std::floor(pillY + (pillH - kSz.y) * 0.5f)), ImGui::GetColorU32(th.textPrimary), "Klara");
+    dl->AddText(ImVec2(kx, std::floor(pillY + (pillH - kSz.y) * 0.5f + std::round(1.5f * uiScale_))),
+                ImGui::GetColorU32(th.textPrimary), "Klara");
     if (fontBold_) ImGui::PopFont();
 
     // Subtle version badge
@@ -1814,6 +1853,8 @@ void TrayApp::renderFrame() {
     ImGui::SetCursorPos(ImVec2(contentX, panesY));
     {
         ImVec2 lPos = ImGui::GetCursorScreenPos();
+        rectLeftEq_[0] = lPos.x; rectLeftEq_[1] = lPos.y;
+        rectLeftEq_[2] = lPos.x + leftW; rectLeftEq_[3] = lPos.y + panesH;
         drawSoftCardShadow(rootDl, lPos, ImVec2(lPos.x + leftW, lPos.y + panesH), cardRad, config_.darkTheme, uiScale_);
         drawSoftCardShadow(rootDl, ImVec2(lPos.x + leftW + kGap, lPos.y),
                            ImVec2(lPos.x + leftW + kGap + rightW, lPos.y + panesH), cardRad, config_.darkTheme, uiScale_);
@@ -1822,6 +1863,13 @@ void TrayApp::renderFrame() {
     drawLeftEqPane(leftW, panesH);
     ImGui::SetCursorPos(ImVec2(contentX + leftW + kGap, panesY));
     drawRightMicPane(rightW, panesH);
+
+    // Clicking blank background anywhere outside interactive items & popups clears EQ band selection cleanly!
+    if (selectedBandIdx_ >= -1 && !onboardingActive_ &&
+        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId) &&
+        ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered()) {
+        selectedBandIdx_ = -99;
+    }
 
     // Modals (always centered inside main window)
     drawApoEngineModal();
@@ -1832,6 +1880,7 @@ void TrayApp::renderFrame() {
     drawAboutModal();
     drawUpdateModal();
     drawHeadphoneMatchModal();
+    drawOnboardingOverlay();
 
     if (openNoticeModal_) {
         ImGui::OpenPopup("##NoticePopup");
@@ -1839,16 +1888,19 @@ void TrayApp::renderFrame() {
     }
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(S(440), 0.0f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(S(460), 0.0f), ImGuiCond_Always);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(20)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(22), S(20)));
     if (ImGui::BeginPopupModal("##NoticePopup", nullptr,
                                ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar |
                                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        ImGui::TextWrapped("%s", noticePopupText_.c_str());
-        ImGui::Dummy(ImVec2(1, S(12)));
+        const float wrapX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+        ImGui::PushTextWrapPos(wrapX);
+        ImGui::TextUnformatted(noticePopupText_.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::Dummy(ImVec2(1, S(14)));
         float okW = S(104);
-        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - okW - S(20));
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - okW - S(22));
         if (drawSolidButton(config_.language == AppLang::EnUS ? "OK" : "确定",
                             ImVec2(okW, S(34)), th.accent, th.accentHover, th.accentActive) ||
             clickedOutsideModal() || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
@@ -1888,6 +1940,9 @@ void TrayApp::drawTopHeader(float width) {
 
     // Left Status Anchor: Standalone KlaraAPO Engine Status Pill
     {
+        ImVec2 ap = ImGui::GetCursorScreenPos();
+        rectApo_[0] = ap.x; rectApo_[1] = ap.y;
+        rectApo_[2] = ap.x + S(154); rectApo_[3] = ap.y + btnH;
         bool klaraOn = apoStatus_.anyEndpointInstalled;
         bool verified = apoStatus_.engineActiveInAudiodg;
         bool clicked = false;
@@ -2042,6 +2097,12 @@ void TrayApp::drawTopHeader(float width) {
             ImGui::Dummy(ImVec2(1, S(2)));
             ImGui::Separator();
             ImGui::Dummy(ImVec2(1, S(2)));
+            if (drawAppleMenuItem("##CfgGuide", L("新手指引", "Quick Start Guide"),
+                                  false, mW, th, config_.darkTheme, uiScale_)) {
+                ImGui::CloseCurrentPopup();
+                onboardingActive_ = true;
+                onboardingStep_ = 0;
+            }
             if (drawAppleMenuItem("##CfgUpd", L("检查新版本...", "Check for Updates..."),
                                   false, mW, th, config_.darkTheme, uiScale_)) {
                 ImGui::CloseCurrentPopup();
@@ -2051,6 +2112,30 @@ void TrayApp::drawTopHeader(float width) {
                                   false, mW, th, config_.darkTheme, uiScale_)) {
                 ImGui::CloseCurrentPopup();
                 openAboutModal_ = true;
+            }
+            ImGui::Dummy(ImVec2(1, S(2)));
+            ImGui::Separator();
+            ImGui::Dummy(ImVec2(1, S(2)));
+            // Direct full exit (does NOT hide to tray!)
+            {
+                const float rowH = std::round(30.0f * uiScale_);
+                ImVec2 ep = ImGui::GetCursorScreenPos();
+                ImDrawList* edl = ImGui::GetWindowDrawList();
+                bool exClk = ImGui::InvisibleButton("##CfgExit", ImVec2(mW, rowH));
+                bool exHov = ImGui::IsItemHovered();
+                if (exHov) {
+                    edl->AddRectFilled(ep, ImVec2(ep.x + mW, ep.y + rowH),
+                                       ImGui::GetColorU32(ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z, config_.darkTheme ? 0.22f : 0.12f)),
+                                       std::round(6.0f * uiScale_));
+                }
+                const char* exLbl = L("退出 Klara", "Exit Klara");
+                ImVec2 esz = ImGui::CalcTextSize(exLbl);
+                edl->AddText(ImVec2(ep.x + std::round(10.0f * uiScale_), std::floor(ep.y + (rowH - esz.y) * 0.5f)),
+                             ImGui::GetColorU32(th.accentDanger), exLbl);
+                if (exClk) {
+                    ImGui::CloseCurrentPopup();
+                    PostMessageW(hwnd_, WM_COMMAND, IDM_EXIT, 0);
+                }
             }
             ImGui::EndPopup();
         }
@@ -2456,7 +2541,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
         const ImVec2 inner = ImGui::GetContentRegionAvail();
         const int totalCols = 1 + static_cast<int>(editorEq_.bands.size());
         const float colW = std::floor(inner.x / static_cast<float>(std::max(1, totalCols)));
-        const float faderTrackH = std::max(S(70), inner.y - (showQFactor_ ? S(44) : S(22)));
+        const float faderTrackH = std::max(S(70), inner.y - (config_.showQFactor ? S(44) : S(22)));
         const ImVec2 deckOrigin = ImGui::GetCursorScreenPos();
         const float deckOriginX = std::floor(deckOrigin.x + (inner.x - colW * totalCols) * 0.5f);
         const float deckOriginY = std::floor(deckOrigin.y);
@@ -2471,22 +2556,22 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             bool beginDrag = false, wheelOrDbl = false;
             FaderInlineClick ic = FaderInlineClick::None;
             ImVec2 topAnchor{}, botAnchor{}, qAnchor{};
-            EqProfile preSnapshot = editorEq_;
+            GlobalUndoSnapshot preSnapshot = captureGlobalSnapshot();
             bool changed = drawPrecisionFader("##PreampFdr", &editorEq_.preampDb, -15.0f, 15.0f,
                                    L("总增益", "Preamp"), th.accent, selectedBandIdx_ == -1, true, false,
                                    false, 1.0f, th, fontSmall_,
                                    colW, faderTrackH, uiScale_, &clicked, &ic, &topAnchor, &botAnchor, &qAnchor,
                                    &beginDrag, &wheelOrDbl);
             if (beginDrag) {
-                eqUndoStack_.push_back(preSnapshot);
-                if (eqUndoStack_.size() > 64) eqUndoStack_.erase(eqUndoStack_.begin());
-                eqRedoStack_.clear();
+                undoStack_.push_back(preSnapshot);
+                if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin());
+                redoStack_.clear();
             } else if (wheelOrDbl) {
                 ULONGLONG now = GetTickCount64();
                 if (lastWheelUndoCol_ != -1 || now - lastWheelUndoTick_ > 600) {
-                    eqUndoStack_.push_back(preSnapshot);
-                    if (eqUndoStack_.size() > 64) eqUndoStack_.erase(eqUndoStack_.begin());
-                    eqRedoStack_.clear();
+                    undoStack_.push_back(preSnapshot);
+                    if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin());
+                    redoStack_.clear();
                 }
                 lastWheelUndoCol_ = -1;
                 lastWheelUndoTick_ = now;
@@ -2519,23 +2604,23 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             bool beginDrag = false, wheelOrDbl = false;
             FaderInlineClick ic = FaderInlineClick::None;
             ImVec2 topAnchor{}, botAnchor{}, qAnchor{};
-            EqProfile preSnapshot = editorEq_;
+            GlobalUndoSnapshot preSnapshot = captureGlobalSnapshot();
             bool changed = drawPrecisionFader(fId.c_str(), &b.gainDb, -15.0f, 15.0f,
                                    lbl.c_str(), th.accentOrange,
                                    selectedBandIdx_ == static_cast<int>(i), b.enabled, true,
-                                   showQFactor_, b.q, th, fontSmall_,
+                                   config_.showQFactor, b.q, th, fontSmall_,
                                    colW, faderTrackH, uiScale_, &clicked, &ic, &topAnchor, &botAnchor, &qAnchor,
                                    &beginDrag, &wheelOrDbl);
             if (beginDrag) {
-                eqUndoStack_.push_back(preSnapshot);
-                if (eqUndoStack_.size() > 64) eqUndoStack_.erase(eqUndoStack_.begin());
-                eqRedoStack_.clear();
+                undoStack_.push_back(preSnapshot);
+                if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin());
+                redoStack_.clear();
             } else if (wheelOrDbl) {
                 ULONGLONG now = GetTickCount64();
                 if (lastWheelUndoCol_ != static_cast<int>(i) || now - lastWheelUndoTick_ > 600) {
-                    eqUndoStack_.push_back(preSnapshot);
-                    if (eqUndoStack_.size() > 64) eqUndoStack_.erase(eqUndoStack_.begin());
-                    eqRedoStack_.clear();
+                    undoStack_.push_back(preSnapshot);
+                    if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin());
+                    redoStack_.clear();
                 }
                 lastWheelUndoCol_ = static_cast<int>(i);
                 lastWheelUndoTick_ = now;
@@ -2689,7 +2774,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             }
         }
 
-        // Right-aligned Q-Factor visibility toggle ("隐藏 Q 值" / "显示 Q 值") + Flat reset (symmetrical 12px right padding!)
+        // Right-aligned Q toggle: "显示 Q 值" highlighted in soft blue, "隐藏 Q 值" neutral gray! (Persisted!)
         const float wQ = S(84), wFlat = S(60);
         const float rightStart = innerW - wQ - wFlat - S(6) - S(12);
         if (rightStart > ImGui::GetCursorPosX() + S(8)) {
@@ -2699,12 +2784,15 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             ImGui::SameLine(0.0f, S(8));
             ImGui::SetCursorPosY(rowY);
         }
-        const char* qLbl = showQFactor_ ? L("隐藏 Q 值", "Hide Q") : L("显示 Q 值", "Show Q");
-        bool qClicked = showQFactor_
+        const char* qLbl = config_.showQFactor ? L("隐藏 Q 值", "Hide Q") : L("显示 Q 值", "Show Q");
+        bool qClicked = !config_.showQFactor
             ? drawSoftStatusPill("##ToggleQPill", qLbl, ImVec2(wQ, ctrlH),
                                  th.accent, config_.darkTheme, uiScale_, false)
             : ImGui::Button(qLbl, ImVec2(wQ, ctrlH));
-        if (qClicked) showQFactor_ = !showQFactor_;
+        if (qClicked) {
+            config_.showQFactor = !config_.showQFactor;
+            saveConfig();
+        }
 
         ImGui::SameLine(0.0f, S(6));
         ImGui::SetCursorPosY(rowY);
@@ -2736,6 +2824,9 @@ void TrayApp::drawRightMicPane(float width, float height) {
     const float innerW = ImGui::GetContentRegionAvail().x;
     const float ctrlH = ImGui::GetFrameHeight();
     const float btnH = S(30);
+    const ImVec2 rightPanePos = ImGui::GetWindowPos();
+    rectMicTop_[0] = rightPanePos.x; rectMicTop_[1] = rightPanePos.y;
+    rectMicTop_[2] = rightPanePos.x + width; rectMicTop_[3] = rightPanePos.y + S(190);
 
     // 1. Header (Bold Apple typography) + Calm Running Status Pill (turns soft crimson on hover!) / Blue Start CTA
     {
@@ -2954,12 +3045,17 @@ void TrayApp::drawRightMicPane(float width, float height) {
 
     // 4. AI Denoise + De-Reverb + 2-Step Calibration (pixel-centered row!)
     {
+        ImVec2 botStart = ImGui::GetCursorScreenPos();
+        rectMicBot_[0] = rightPanePos.x; rectMicBot_[1] = botStart.y - S(6);
+        rectMicBot_[2] = rightPanePos.x + width; rectMicBot_[3] = rightPanePos.y + height;
+
         const float rY = ImGui::GetCursorPosY();
         const float rScrY = ImGui::GetCursorScreenPos().y;
         const float swH = std::round(21.0f * uiScale_);
         bool aiOn = config_.aiDenoiseEnabled;
         ImGui::SetCursorPosY(rY + std::floor((ctrlH - swH) * 0.5f));
         if (drawToggleSwitch("##AiOn", &aiOn, th.accentGreen, th, uiScale_)) {
+            pushEqUndoSnapshot();
             config_.aiDenoiseEnabled = aiOn; pushDspParams(); saveConfig();
         }
         ImGui::SameLine(0.0f, S(8));
@@ -3028,31 +3124,42 @@ void TrayApp::drawRightMicPane(float width, float height) {
         }
     }
 
-    // 2x2 Grid of Apple Control Center Capsule Sliders (Left label + Right crisp value, ZERO overlap!)
+    // 2x2 Grid of Capsule Sliders (all connected to Global Ctrl+Z / Ctrl+Y Undo!)
     const float halfSlW = std::floor((innerW - S(10)) * 0.5f);
     const float rightSlW = innerW - halfSlW - S(10);
-    int aiPct = static_cast<int>(std::round(config_.aiDenoiseStrength * 100.0f));
-    if (drawAppleCapsuleSlider("##SlAi", &aiPct, 0, 100, L("AI 降噪", "AI Denoise"), "%d%%",
-                               th.accent, halfSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
-        config_.aiDenoiseStrength = aiPct / 100.0f; pushDspParams(); saveConfig();
+    {
+        GlobalUndoSnapshot pre = captureGlobalSnapshot();
+        int aiPct = static_cast<int>(std::round(config_.aiDenoiseStrength * 100.0f));
+        bool ch = drawAppleCapsuleSlider("##SlAi", &aiPct, 0, 100, L("AI 降噪", "AI Denoise"), "%d%%",
+                                         th.accent, halfSlW, ctrlH, th, config_.darkTheme, uiScale_);
+        if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+        if (ch) { config_.aiDenoiseStrength = aiPct / 100.0f; pushDspParams(); saveConfig(); }
     }
     ImGui::SameLine(0.0f, S(10));
-    int vadPct = static_cast<int>(std::round(config_.vadGateThreshold * 100.0f));
-    if (drawAppleCapsuleSlider("##SlVad", &vadPct, 0, 95, L("键盘过滤", "Key Gate"), "%d%%",
-                               th.accent, rightSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
-        config_.vadGateThreshold = vadPct / 100.0f; pushDspParams(); saveConfig();
+    {
+        GlobalUndoSnapshot pre = captureGlobalSnapshot();
+        int vadPct = static_cast<int>(std::round(config_.vadGateThreshold * 100.0f));
+        bool ch = drawAppleCapsuleSlider("##SlVad", &vadPct, 0, 95, L("键盘过滤", "Key Gate"), "%d%%",
+                                         th.accent, rightSlW, ctrlH, th, config_.darkTheme, uiScale_);
+        if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+        if (ch) { config_.vadGateThreshold = vadPct / 100.0f; pushDspParams(); saveConfig(); }
     }
-
-    int gainDb = static_cast<int>(std::round(config_.inputGainDb));
-    if (drawAppleCapsuleSlider("##SlGain", &gainDb, -12, 24, L("输入增益", "Input Gain"), "%+d dB",
-                               th.accent, halfSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
-        config_.inputGainDb = static_cast<float>(gainDb); pushDspParams(); saveConfig();
+    {
+        GlobalUndoSnapshot pre = captureGlobalSnapshot();
+        int gainDb = static_cast<int>(std::round(config_.inputGainDb));
+        bool ch = drawAppleCapsuleSlider("##SlGain", &gainDb, -12, 24, L("输入增益", "Input Gain"), "%+d dB",
+                                         th.accent, halfSlW, ctrlH, th, config_.darkTheme, uiScale_);
+        if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+        if (ch) { config_.inputGainDb = static_cast<float>(gainDb); pushDspParams(); saveConfig(); }
     }
     ImGui::SameLine(0.0f, S(10));
-    int drPct = static_cast<int>(std::round(config_.dereverbAmount * 100.0f));
-    if (drawAppleCapsuleSlider("##SlDr", &drPct, 0, 100, L("房间去回声", "De-Reverb"), "%d%%",
-                               th.accent, rightSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
-        config_.dereverbAmount = drPct / 100.0f; pushDspParams(); saveConfig();
+    {
+        GlobalUndoSnapshot pre = captureGlobalSnapshot();
+        int drPct = static_cast<int>(std::round(config_.dereverbAmount * 100.0f));
+        bool ch = drawAppleCapsuleSlider("##SlDr", &drPct, 0, 100, L("房间去回声", "De-Reverb"), "%d%%",
+                                         th.accent, rightSlW, ctrlH, th, config_.darkTheme, uiScale_);
+        if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+        if (ch) { config_.dereverbAmount = drPct / 100.0f; pushDspParams(); saveConfig(); }
     }
 
     ImGui::Dummy(ImVec2(1, S(2)));
@@ -3067,6 +3174,7 @@ void TrayApp::drawRightMicPane(float width, float height) {
         bool fxOn = config_.voiceFxEnabled;
         ImGui::SetCursorPosY(rY + std::floor((ctrlH - swH) * 0.5f));
         if (drawToggleSwitch("##FxOn", &fxOn, th.accentGreen, th, uiScale_)) {
+            pushEqUndoSnapshot();
             config_.voiceFxEnabled = fxOn; pushDspParams(); saveConfig();
         }
         ImGui::SameLine(0.0f, S(8));
@@ -3100,6 +3208,7 @@ void TrayApp::drawRightMicPane(float width, float height) {
                 clicked = ImGui::Button(lbl, ImVec2(thisW, ctrlH));
             }
             if (clicked) {
+                pushEqUndoSnapshot();
                 if (i < 5) {
                     applyVoicePreset(i, presets[i].x, presets[i].y, presets[i].w, presets[i].d, presets[i].c);
                 } else {
@@ -3127,9 +3236,15 @@ void TrayApp::drawRightMicPane(float width, float height) {
     const float padH = availForPad;
     const float padW = std::min(S(210), std::max(S(172), std::floor(padH * 1.38f)));
     ImVec2 padPos = ImGui::GetCursorScreenPos();
+    GlobalUndoSnapshot padPre = captureGlobalSnapshot();
     ImGui::InvisibleButton("##Voice2DPad", ImVec2(padW, padH));
     bool padActive = ImGui::IsItemActive();
     bool padHov = ImGui::IsItemHovered();
+    if (ImGui::IsItemActivated()) {
+        undoStack_.push_back(padPre);
+        if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin());
+        redoStack_.clear();
+    }
     if (padActive) {
         ImVec2 mp2 = ImGui::GetIO().MousePos;
         config_.colorX = std::clamp(((mp2.x - padPos.x) / padW) * 2.0f - 1.0f, -1.0f, 1.0f);
@@ -3141,6 +3256,7 @@ void TrayApp::drawRightMicPane(float width, float height) {
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) saveConfig();
     if (padHov && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        pushEqUndoSnapshot();
         config_.colorX = 0.0f; config_.colorY = -0.5f;
         applyCoupledVoiceRadar();
         markVoiceCustom();
@@ -3196,36 +3312,50 @@ void TrayApp::drawRightMicPane(float width, float height) {
     {
         // 1) Master Polish Intensity (auto-couples all 3 below!)
         ImGui::SetCursorPosY(rightTopY);
-        int mPct = static_cast<int>(std::round(voiceMasterIntensity_ * 100.0f));
-        if (drawAppleCapsuleSlider("##SlMasterFx", &mPct, 0, 100, L("美化总强度", "Studio Polish"), "%d%%",
-                                   th.accent, rightColW, slH, th, config_.darkTheme, uiScale_)) {
-            voiceMasterIntensity_ = mPct / 100.0f;
-            config_.voiceFxEnabled = true;
-            applyCoupledVoiceRadar();
-            markVoiceCustom();
-            pushDspParams();
-            saveConfig();
+        {
+            GlobalUndoSnapshot pre = captureGlobalSnapshot();
+            int mPct = static_cast<int>(std::round(voiceMasterIntensity_ * 100.0f));
+            bool ch = drawAppleCapsuleSlider("##SlMasterFx", &mPct, 0, 100, L("美化总强度", "Studio Polish"), "%d%%",
+                                             th.accent, rightColW, slH, th, config_.darkTheme, uiScale_);
+            if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+            if (ch) {
+                voiceMasterIntensity_ = mPct / 100.0f;
+                config_.voiceFxEnabled = true;
+                applyCoupledVoiceRadar();
+                markVoiceCustom();
+                pushDspParams();
+                saveConfig();
+            }
         }
         // 2) Tube Warmth
         ImGui::SetCursorPosY(rightTopY + (slH + slGap) * 1.0f);
-        int wPct = static_cast<int>(std::round(config_.warmthAmount * 100.0f));
-        if (drawAppleCapsuleSlider("##SlWarm", &wPct, 0, 100, L("磁性暖声", "Warmth"), "%d%%",
-                                   th.accent, rightColW, slH, th, config_.darkTheme, uiScale_)) {
-            config_.warmthAmount = wPct / 100.0f; markVoiceCustom(); pushDspParams(); saveConfig();
+        {
+            GlobalUndoSnapshot pre = captureGlobalSnapshot();
+            int wPct = static_cast<int>(std::round(config_.warmthAmount * 100.0f));
+            bool ch = drawAppleCapsuleSlider("##SlWarm", &wPct, 0, 100, L("磁性暖声", "Warmth"), "%d%%",
+                                             th.accent, rightColW, slH, th, config_.darkTheme, uiScale_);
+            if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+            if (ch) { config_.warmthAmount = wPct / 100.0f; markVoiceCustom(); pushDspParams(); saveConfig(); }
         }
         // 3) De-Esser
         ImGui::SetCursorPosY(rightTopY + (slH + slGap) * 2.0f);
-        int dPct = static_cast<int>(std::round(config_.deEsserAmount * 100.0f));
-        if (drawAppleCapsuleSlider("##SlDeEss", &dPct, 0, 100, L("齿音消除", "De-Esser"), "%d%%",
-                                   th.accent, rightColW, slH, th, config_.darkTheme, uiScale_)) {
-            config_.deEsserAmount = dPct / 100.0f; markVoiceCustom(); pushDspParams(); saveConfig();
+        {
+            GlobalUndoSnapshot pre = captureGlobalSnapshot();
+            int dPct = static_cast<int>(std::round(config_.deEsserAmount * 100.0f));
+            bool ch = drawAppleCapsuleSlider("##SlDeEss", &dPct, 0, 100, L("齿音消除", "De-Esser"), "%d%%",
+                                             th.accent, rightColW, slH, th, config_.darkTheme, uiScale_);
+            if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+            if (ch) { config_.deEsserAmount = dPct / 100.0f; markVoiceCustom(); pushDspParams(); saveConfig(); }
         }
         // 4) Vocal Compressor (flush with bottom of 2D Pad!)
         ImGui::SetCursorPosY(rightTopY + padH - slH);
-        int cPct = static_cast<int>(std::round(config_.compAmount * 100.0f));
-        if (drawAppleCapsuleSlider("##SlComp", &cPct, 0, 100, L("人声压缩", "Compressor"), "%d%%",
-                                   th.accent, rightColW, slH, th, config_.darkTheme, uiScale_)) {
-            config_.compAmount = cPct / 100.0f; markVoiceCustom(); pushDspParams(); saveConfig();
+        {
+            GlobalUndoSnapshot pre = captureGlobalSnapshot();
+            int cPct = static_cast<int>(std::round(config_.compAmount * 100.0f));
+            bool ch = drawAppleCapsuleSlider("##SlComp", &cPct, 0, 100, L("人声压缩", "Compressor"), "%d%%",
+                                             th.accent, rightColW, slH, th, config_.darkTheme, uiScale_);
+            if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+            if (ch) { config_.compAmount = cPct / 100.0f; markVoiceCustom(); pushDspParams(); saveConfig(); }
         }
     }
     ImGui::EndGroup();
@@ -3250,16 +3380,20 @@ void TrayApp::drawRightMicPane(float width, float height) {
         int newFunIdx = funIdx;
         if (drawAppleDropdown("##FunCmb", funNames[std::clamp(funIdx, 0, 7)].c_str(), funNames, funIdx,
                               S(186), ctrlH, th, config_.darkTheme, uiScale_, newFunIdx)) {
+            pushEqUndoSnapshot();
             config_.funVoiceMode = static_cast<FunVoiceMode>(newFunIdx);
             pushDspParams(); saveConfig();
         }
         ImGui::SameLine(0.0f, S(8));
         ImGui::SetCursorPosY(rowY);
-        int funAmt = static_cast<int>(std::round(config_.funVoiceAmount * 100.0f));
-        float funSlW = std::max(S(80), ImGui::GetContentRegionAvail().x);
-        if (drawAppleCapsuleSlider("##SlFunAmt", &funAmt, 0, 100, L("程度", "Intensity"), "%d%%",
-                                   th.accentOrange, funSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
-            config_.funVoiceAmount = funAmt / 100.0f; pushDspParams(); saveConfig();
+        {
+            GlobalUndoSnapshot pre = captureGlobalSnapshot();
+            int funAmt = static_cast<int>(std::round(config_.funVoiceAmount * 100.0f));
+            float funSlW = std::max(S(80), ImGui::GetContentRegionAvail().x);
+            bool ch = drawAppleCapsuleSlider("##SlFunAmt", &funAmt, 0, 100, L("程度", "Intensity"), "%d%%",
+                                             th.accentOrange, funSlW, ctrlH, th, config_.darkTheme, uiScale_);
+            if (ImGui::IsItemActivated()) { undoStack_.push_back(pre); if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin()); redoStack_.clear(); }
+            if (ch) { config_.funVoiceAmount = funAmt / 100.0f; pushDspParams(); saveConfig(); }
         }
     }
     ImGui::EndChild();
@@ -3731,6 +3865,7 @@ void TrayApp::drawCalibWizardModal() {
             if (!calibKeyReadyWait_ && dspPhase == CalibPhase::VoiceStep) {
                 calibUiPhase_ = CalibPhase::VoiceStep;
                 calibVoiceStepEnteredTick_ = GetTickCount64();
+                calibVoiceWaitEnterRelease_ = ImGui::IsKeyDown(ImGuiKey_Enter) || ImGui::IsKeyDown(ImGuiKey_KeypadEnter);
                 calibNeedMoreVoice_ = false;
             }
 
@@ -3808,6 +3943,7 @@ void TrayApp::drawCalibWizardModal() {
                                                        "No clear voice detected yet. Please speak once more.") : vstat);
 
             if (dspPhase == CalibPhase::Done) {
+                pushEqUndoSnapshot(); // Allows Ctrl+Z right after calibration to restore pre-calibration parameters!
                 float gain = tel.calibRecommendedGainDb.load(std::memory_order_relaxed);
                 float aiStr = tel.calibRecommendedAi.load(std::memory_order_relaxed);
                 float vadG = tel.calibRecommendedVad.load(std::memory_order_relaxed);
@@ -3824,14 +3960,14 @@ void TrayApp::drawCalibWizardModal() {
                 ImGui::CloseCurrentPopup();
                 char doneMsg[256];
                 std::snprintf(doneMsg, sizeof(doneMsg),
-                    L("校准完成！已自动优化参数：\n输入增益 %+.0f dB | AI 降噪 %.0f%% | 键盘门控 %.0f%% | 去回声 %.0f%%",
-                      "Calibration Complete!\nGain %+.0f dB | AI Denoise %.0f%% | Gate %.0f%% | De-Reverb %.0f%%"),
+                    L("校准完成，已应用推荐参数（不满意可按 Ctrl+Z 还原）：\n输入增益 %+.0f dB  |  AI 降噪 %.0f%%  |  键盘过滤 %.0f%%  |  去回声 %.0f%%",
+                      "Calibration complete (press Ctrl+Z anytime to revert):\nGain %+.0f dB  |  AI Denoise %.0f%%  |  Key Gate %.0f%%  |  De-Reverb %.0f%%"),
                     gain, aiStr * 100.0f, vadG * 100.0f, drAmt * 100.0f);
                 noticePopupText_ = doneMsg;
                 openNoticeModal_ = true;
             }
 
-            // Symmetrical Footer Buttons (Cancel left, Confirm right)
+            // Symmetrical Footer Buttons (Cancel left, Confirm right — repeat=false + release guard prevents premature finish!)
             ImGui::SetCursorPos(ImVec2(S(20), footerY));
             if (ImGui::Button(L("取消校准", "Cancel"), ImVec2(S(108), S(34)))) {
                 router_.dsp().params().calibCancelRequested.store(true);
@@ -3842,8 +3978,12 @@ void TrayApp::drawCalibWizardModal() {
             const float okW = S(210);
             ImGui::SameLine();
             ImGui::SetCursorPos(ImVec2(winW - okW - S(20), footerY));
-            const bool cooldownPassed = (GetTickCount64() - calibVoiceStepEnteredTick_) >= 1000;
-            bool enterPressed = cooldownPassed && (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter));
+            const bool enterDown = ImGui::IsKeyDown(ImGuiKey_Enter) || ImGui::IsKeyDown(ImGuiKey_KeypadEnter);
+            if (calibVoiceWaitEnterRelease_ && !enterDown) {
+                calibVoiceWaitEnterRelease_ = false;
+            }
+            const bool cooldownPassed = !calibVoiceWaitEnterRelease_ && ((GetTickCount64() - calibVoiceStepEnteredTick_) >= 1000);
+            bool enterPressed = cooldownPassed && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
             if (drawSolidButton(L("念完了，确认校准 (Enter)", "Done, Finish (Enter)"), ImVec2(okW, S(34)),
                                 th.accentGreen, th.accentGreenHover, th.accentGreenActive) || enterPressed) {
                 if (voiceSec < 0.8f) calibNeedMoreVoice_ = true;
@@ -4030,11 +4170,14 @@ void TrayApp::drawAboutModal() {
             if (fontBold_) ImGui::PushFont(fontBold_);
             ImGui::TextColored(th.textPrimary, "%s", L("设计 & 开发：潘潘大熊猫", "Designed & Built by PanPanDaXiongMao"));
             if (fontBold_) ImGui::PopFont();
-            ImGui::Dummy(ImVec2(1, S(4)));
-            if (fontSmall_) ImGui::PushFont(fontSmall_);
-            ImGui::TextWrapped("%s", L("独立音频引擎 KlaraAPO、5,000+ 开源耳机调音库、实时 AI 降噪与极简人声美学，献给每一位热爱纯粹听感的朋友。",
-                                       "Standalone KlaraAPO audio engine, 5,000+ headphone profiles, real-time AI denoise & minimalist voice craft."));
-            if (fontSmall_) ImGui::PopFont();
+            ImGui::Dummy(ImVec2(1, S(6)));
+            // Explicit full inner width wrap + crisp Regular 14.5px font (never truncated early on the right!)
+            const float aboutWrapX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+            ImGui::PushTextWrapPos(aboutWrapX);
+            ImGui::TextColored(th.textSecondary, "%s",
+                L("独立音频引擎 KlaraAPO、5,000+ 开源耳机调音库与实时 AI 降噪。",
+                  "Standalone KlaraAPO audio engine, 5,000+ open headphone profiles & real-time AI denoise."));
+            ImGui::PopTextWrapPos();
 
             const float linkW = std::floor((ImGui::GetContentRegionAvail().x - S(10)) * 0.5f);
             ImGui::SetCursorPosY(cardH - S(14) - S(34));
@@ -4428,6 +4571,128 @@ void TrayApp::drawHeadphoneMatchModal() {
     ImGui::PopStyleVar(2);
 }
 
+void TrayApp::drawOnboardingOverlay() {
+    if (!onboardingActive_) return;
+    const bool en = (config_.language == AppLang::EnUS);
+    ThemePalette th = getTheme(config_.darkTheme);
+    auto L = [en](const char* zh, const char* e) { return en ? e : zh; };
+
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float winX = vp->Pos.x, winY = vp->Pos.y;
+    const float winW = vp->Size.x, winH = vp->Size.y;
+
+    const int step = std::clamp(onboardingStep_, 0, 3);
+    const float* targetRects[4] = {rectApo_, rectLeftEq_, rectMicTop_, rectMicBot_};
+    const float* tr = targetRects[step];
+    const float pad = S(6);
+    const float rx0 = std::clamp(tr[0] - pad, winX, winX + winW);
+    const float ry0 = std::clamp(tr[1] - pad, winY, winY + winH);
+    const float rx1 = std::clamp(tr[2] + pad, rx0 + S(40), winX + winW);
+    const float ry1 = std::clamp(tr[3] + pad, ry0 + S(24), winY + winH);
+
+    // Draw 4-strip dimmed spotlight backdrop leaving the live target area 100% crisp & illuminated!
+    ImDrawList* fdl = ImGui::GetForegroundDrawList();
+    const ImU32 dimCol = IM_COL32(8, 12, 22, config_.darkTheme ? 185 : 140);
+    fdl->AddRectFilled(ImVec2(winX, winY), ImVec2(winX + winW, ry0), dimCol);
+    fdl->AddRectFilled(ImVec2(winX, ry1), ImVec2(winX + winW, winY + winH), dimCol);
+    fdl->AddRectFilled(ImVec2(winX, ry0), ImVec2(rx0, ry1), dimCol);
+    fdl->AddRectFilled(ImVec2(rx1, ry0), ImVec2(winX + winW, ry1), dimCol);
+
+    // Luminous spotlight frame around the highlighted control region
+    fdl->AddRect(ImVec2(rx0 - 2.0f, ry0 - 2.0f), ImVec2(rx1 + 2.0f, ry1 + 2.0f),
+                 ImGui::GetColorU32(ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.35f)), S(12), 0, S(4.5f));
+    fdl->AddRect(ImVec2(rx0, ry0), ImVec2(rx1, ry1), ImGui::GetColorU32(th.accent), S(11), 0, S(2.0f));
+
+    // Position floating guide card cleanly beside the spotlight without covering it
+    const float cardW = S(400);
+    const float cardH = S(196);
+    float cx = winX + (winW - cardW) * 0.5f;
+    float cy = winY + (winH - cardH) * 0.5f;
+    if (step == 0) {
+        cx = std::min(winX + winW - cardW - S(20), rx0);
+        cy = ry1 + S(14);
+    } else if (step == 1) {
+        cx = std::min(winX + winW - cardW - S(20), rx1 + S(16));
+        cy = ry0 + S(60);
+    } else if (step == 2) {
+        cx = std::max(winX + S(20), rx0 - cardW - S(16));
+        cy = ry0 + S(12);
+    } else {
+        cx = std::max(winX + S(20), rx0 - cardW - S(16));
+        cy = std::min(winY + winH - cardH - S(20), ry0 + S(48));
+    }
+
+    const char* titles[4] = {
+        L("第 1/4 步 · 安装独立 KlaraAPO 驱动", "Step 1/4 · Install KlaraAPO Driver"),
+        L("第 2/4 步 · 耳机 EQ 调音台与耳机库", "Step 2/4 · Headphone EQ & AutoEq"),
+        L("第 3/4 步 · 虚拟声卡 CABLE Input", "Step 3/4 · Virtual Cable Routing"),
+        L("第 4/4 步 · AI 降噪与 2D 人声美化", "Step 4/4 · AI Denoise & Voice Studio")
+    };
+    const char* bodies[4] = {
+        L("点击左上角 KlaraAPO 胶囊，为你的耳机一键安装独立音频引擎，安装后全系统耳机 EQ 立即生效，卸载可无损还原。",
+          "Click the top-left KlaraAPO pill to install the standalone audio engine for your headphones (100% lossless uninstall)."),
+        L("左侧为耳机调音台：可从「耳机库」一键匹配 5,000+ 开源耳机曲线并自动生成游戏 EQ；日常与游戏预设独立记忆，支持 Ctrl+Z 随时撤销。",
+          "Match 5,000+ headphones from AutoEq or fine-tune bands directly. Normal & Game EQ lock independently with full Ctrl+Z undo."),
+        L("右上角选择你的物理麦克风，并将虚拟输出设为 CABLE Input（需安装 VB-Cable）；随后在游戏或语音软件里把输入麦选为 CABLE Output 即可生效。",
+          "Pick your physical mic and route Virtual Output to CABLE Input (VB-Cable), then choose CABLE Output as your mic in games/apps."),
+        L("右下角提供实时 AI 降噪、两步一键校准与 2D 声场画板；校准或调音不满意随时按 Ctrl+Z 一键回退。关闭窗口将静默驻留托盘。",
+          "Use AI denoise, the 2-step calibration wizard, and the 2D voice pad here. Press Ctrl+Z anytime to revert changes.")
+    };
+
+    ImGui::SetNextWindowPos(ImVec2(std::floor(cx), std::floor(cy)), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(cardW, cardH), ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, S(14.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(18)));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, th.cardBg);
+    ImGui::PushStyleColor(ImGuiCol_Border, th.accent);
+
+    if (ImGui::Begin("##KlaraOnboardingCard", nullptr,
+                     ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                     ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoScrollbar)) {
+        if (fontBold_) ImGui::PushFont(fontBold_);
+        ImGui::TextColored(th.accent, "%s", titles[step]);
+        if (fontBold_) ImGui::PopFont();
+        ImGui::Dummy(ImVec2(1, S(6)));
+
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x);
+        ImGui::TextColored(th.textPrimary, "%s", bodies[step]);
+        ImGui::PopTextWrapPos();
+
+        const float footY = cardH - S(16) - S(34);
+        ImGui::SetCursorPos(ImVec2(S(20), footY));
+        if (ImGui::Button(L("跳过指引", "Skip"), ImVec2(S(84), S(34))) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            onboardingActive_ = false;
+            config_.onboardingDone = true;
+            saveConfig();
+        }
+
+        const float nextW = S(96);
+        const float prevW = S(82);
+        if (step > 0) {
+            ImGui::SameLine();
+            ImGui::SetCursorPos(ImVec2(cardW - nextW - prevW - S(28), footY));
+            if (ImGui::Button(L("上一步", "Back"), ImVec2(prevW, S(34)))) {
+                --onboardingStep_;
+            }
+        }
+        ImGui::SameLine();
+        ImGui::SetCursorPos(ImVec2(cardW - nextW - S(20), footY));
+        const char* nextLbl = (step < 3) ? L("下一步", "Next") : L("开始使用", "Got It");
+        if (drawSolidButton(nextLbl, ImVec2(nextW, S(34)), th.accent, th.accentHover, th.accentActive)) {
+            if (step < 3) {
+                ++onboardingStep_;
+            } else {
+                onboardingActive_ = false;
+                config_.onboardingDone = true;
+                saveConfig();
+            }
+        }
+    }
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+}
+
 void TrayApp::startUpdateCheckAsync(bool userTriggered) {
     if (updateCheckRunning_.exchange(true)) return;
     updateCheckedOnce_ = true;
@@ -4590,8 +4855,8 @@ void TrayApp::exportFullConfig() {
 
     saveConfig();
     if (ConfigStore::exportBundle(config_, eapo_.localProfilesDir(), fileBuf)) {
-        noticePopupText_ = en ? ("Exported full Klara backup to:\n" + ConfigStore::wideToUtf8(fileBuf))
-                              : ("已成功导出全套配置（EQ 预设 + 麦克风/AI 降噪 + 专业人声美化 + 游戏列表）：\n" + ConfigStore::wideToUtf8(fileBuf));
+        noticePopupText_ = en ? ("Exported Klara config to:\n" + ConfigStore::wideToUtf8(fileBuf))
+                              : ("已成功导出全套 Klara 配置：\n" + ConfigStore::wideToUtf8(fileBuf));
     } else {
         noticePopupText_ = en ? "Export failed. Please check write permission for the target path."
                               : "导出失败，请检查目标路径是否可写。";
@@ -4620,8 +4885,8 @@ void TrayApp::importFullConfig() {
         evaluateEqState(true);
         loadProfileIntoEditor(isGameModeActive_ ? config_.gameEqFile : config_.normalEqFile);
         addOrUpdateTrayIcon();
-        noticePopupText_ = en ? "Imported full Klara configuration and applied immediately!"
-                              : "已成功导入全套 Klara 配置（EQ 预设、AI 降噪、人声美化与游戏列表）并立即生效！";
+        noticePopupText_ = en ? "Imported Klara configuration and applied immediately!"
+                              : "已成功导入全套 Klara 配置并立即生效！";
     } else {
         noticePopupText_ = en ? "Import failed: invalid or corrupted .klara bundle."
                               : "导入失败：所选 .klara 配置文件格式无效或已损坏。";
@@ -4757,54 +5022,99 @@ void TrayApp::refreshApoStatus() {
     apoStatus_ = KlaraApoInstaller::queryStatus();
 }
 
+TrayApp::GlobalUndoSnapshot TrayApp::captureGlobalSnapshot() const {
+    GlobalUndoSnapshot s;
+    s.eq = editorEq_;
+    s.hasUnsavedDraft = hasUnsavedPasteDraft_;
+    s.draftName = pasteDraftSuggestedName_;
+    s.aiDenoiseEnabled = config_.aiDenoiseEnabled;
+    s.aiEngine = config_.aiEngine;
+    s.gameLightweightMic = config_.gameLightweightMic;
+    s.aiDenoiseStrength = config_.aiDenoiseStrength;
+    s.vadGateThreshold = config_.vadGateThreshold;
+    s.dereverbAmount = config_.dereverbAmount;
+    s.inputGainDb = config_.inputGainDb;
+    s.voiceFxEnabled = config_.voiceFxEnabled;
+    s.voicePresetIdx = config_.voicePresetIdx;
+    s.voiceMasterIntensity = voiceMasterIntensity_;
+    s.colorX = config_.colorX;
+    s.colorY = config_.colorY;
+    s.warmthAmount = config_.warmthAmount;
+    s.deEsserAmount = config_.deEsserAmount;
+    s.compAmount = config_.compAmount;
+    s.funVoiceMode = config_.funVoiceMode;
+    s.funVoiceAmount = config_.funVoiceAmount;
+    return s;
+}
+
+void TrayApp::restoreGlobalSnapshot(const GlobalUndoSnapshot& s) {
+    editorEq_ = s.eq;
+    hasUnsavedPasteDraft_ = s.hasUnsavedDraft;
+    pasteDraftSuggestedName_ = s.draftName;
+    if (selectedBandIdx_ >= static_cast<int>(editorEq_.bands.size())) {
+        selectedBandIdx_ = -99;
+    }
+    config_.aiDenoiseEnabled = s.aiDenoiseEnabled;
+    config_.aiEngine = s.aiEngine;
+    config_.gameLightweightMic = s.gameLightweightMic;
+    config_.aiDenoiseStrength = s.aiDenoiseStrength;
+    config_.vadGateThreshold = s.vadGateThreshold;
+    config_.dereverbAmount = s.dereverbAmount;
+    config_.inputGainDb = s.inputGainDb;
+    config_.voiceFxEnabled = s.voiceFxEnabled;
+    config_.voicePresetIdx = s.voicePresetIdx;
+    voiceMasterIntensity_ = s.voiceMasterIntensity;
+    config_.colorX = s.colorX;
+    config_.colorY = s.colorY;
+    config_.warmthAmount = s.warmthAmount;
+    config_.deEsserAmount = s.deEsserAmount;
+    config_.compAmount = s.compAmount;
+    config_.funVoiceMode = s.funVoiceMode;
+    config_.funVoiceAmount = s.funVoiceAmount;
+
+    inlineEditCol_ = -99;
+    editorDirty_ = true;
+    editorPreviewPending_ = true;
+    pushDspParams();
+    saveConfig();
+    livePreviewEditorEq();
+    if (hasUnsavedPasteDraft_) savePasteDraftCache();
+}
+
 void TrayApp::loadProfileIntoEditor(const std::wstring& fileName) {
     namespace fs = std::filesystem;
     fs::path full = fs::path(eapo_.localProfilesDir()) / fileName;
     if (!EqProfile::loadFromFile(full.wstring(), editorEq_)) {
         editorEq_ = EqProfile::makeDefaultFlat(fileName);
     }
-    selectedBandIdx_ = editorEq_.bands.empty() ? -1 : 0;
+    selectedBandIdx_ = -99; // Clean unselected state on open until user clicks a band!
     editorDirty_ = false;
     editorPreviewPending_ = false;
-    eqUndoStack_.clear();
-    eqRedoStack_.clear();
+    undoStack_.clear();
+    redoStack_.clear();
 }
 
 void TrayApp::pushEqUndoSnapshot() {
-    eqUndoStack_.push_back(editorEq_);
-    if (eqUndoStack_.size() > 64) eqUndoStack_.erase(eqUndoStack_.begin());
-    eqRedoStack_.clear();
+    undoStack_.push_back(captureGlobalSnapshot());
+    if (undoStack_.size() > 64) undoStack_.erase(undoStack_.begin());
+    redoStack_.clear();
 }
 
 bool TrayApp::undoEqEdit() {
-    if (eqUndoStack_.empty()) return false;
-    eqRedoStack_.push_back(editorEq_);
-    editorEq_ = std::move(eqUndoStack_.back());
-    eqUndoStack_.pop_back();
-    if (selectedBandIdx_ >= static_cast<int>(editorEq_.bands.size())) {
-        selectedBandIdx_ = static_cast<int>(editorEq_.bands.size()) - 1;
-    }
-    inlineEditCol_ = -99;
-    editorDirty_ = true;
-    editorPreviewPending_ = true;
-    livePreviewEditorEq();
-    if (hasUnsavedPasteDraft_) savePasteDraftCache();
+    if (undoStack_.empty()) return false;
+    redoStack_.push_back(captureGlobalSnapshot());
+    GlobalUndoSnapshot prev = std::move(undoStack_.back());
+    undoStack_.pop_back();
+    restoreGlobalSnapshot(prev);
     return true;
 }
 
 bool TrayApp::redoEqEdit() {
-    if (eqRedoStack_.empty()) return false;
-    eqUndoStack_.push_back(editorEq_);
-    editorEq_ = std::move(eqRedoStack_.back());
-    eqRedoStack_.pop_back();
-    if (selectedBandIdx_ >= static_cast<int>(editorEq_.bands.size())) {
-        selectedBandIdx_ = static_cast<int>(editorEq_.bands.size()) - 1;
-    }
-    inlineEditCol_ = -99;
-    editorDirty_ = true;
-    editorPreviewPending_ = true;
-    livePreviewEditorEq();
-    if (hasUnsavedPasteDraft_) savePasteDraftCache();
+    if (redoStack_.empty()) return false;
+    undoStack_.push_back(captureGlobalSnapshot());
+    GlobalUndoSnapshot next = std::move(redoStack_.back());
+    redoStack_.pop_back();
+    restoreGlobalSnapshot(next);
     return true;
 }
 

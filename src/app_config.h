@@ -68,8 +68,10 @@ struct AppConfig {
     FunVoiceMode funVoiceMode = FunVoiceMode::Off;
     float funVoiceAmount = 0.70f;
 
-    // General
+    // General & UI Preferences
     bool startMinimized = false;
+    bool showQFactor = true;
+    bool onboardingDone = false;
 };
 
 class ConfigStore {

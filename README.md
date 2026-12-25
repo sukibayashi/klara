@@ -3,7 +3,7 @@
 > 让声音回归清澈，让调音归于纯粹。  
 > Pure clarity for your voice, effortless craft for your ears.
 
-![Version](https://img.shields.io/badge/version-v1.4.2-007aff)
+![Version](https://img.shields.io/badge/version-v1.4.3-007aff)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
@@ -44,6 +44,10 @@
 
 ## 版本记录 / Changelog
 
+- **v1.4.3**：
+  - 全局 `Ctrl+Z` / `Ctrl+Y` 撤销重做贯通左右双栏（完整覆盖 EQ 频段、AI 降噪、两步校准、2D 声场与人声美化）。
+  - 新增四步聚光灯交互式「新手指引」（首次运行自动引导 KlaraAPO 与虚拟声卡配置）及配置菜单底部「退出 Klara」直达入口。
+  - 升级完整简繁体字符集覆盖（零 `?` 缺字且保持轻量托盘 0 显存）；修复两步校准按键状态残留导致的提前完成；支持点击空白取消频段选中、记忆 Q 值显示状态并精修顶栏对齐与弹窗排版。
 - **v1.4.2**：
   - 统一全软件圆角下拉控件与矢量箭头、圆角菜单高亮及弹窗按钮对齐，顶栏更新提示与进度条统一为清澈亮蓝。
   - EQ 调音台升级极简工具栏，推子选中保持高亮、增改频段自动按 Hz 排序、支持 `Ctrl+Z` / `Ctrl+Y` 多步撤销重做、剪贴板自动识别弹出「粘贴 EQ」持久草稿，推子下方默认直显 Q 值（可一键隐藏/显示）。

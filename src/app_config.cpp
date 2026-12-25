@@ -82,8 +82,12 @@ bool ConfigStore::load(AppConfig& cfg) {
     std::wstring path = getConfigFilePath();
     std::ifstream in(fs::path(path), std::ios::binary);
     if (!in.is_open()) {
+        // Brand-new user install: trigger first-run spotlight onboarding guide once!
+        cfg.onboardingDone = false;
         return false;
     }
+
+    bool hasOnboardingKey = false;
 
     cfg.gameProcesses.clear();
     std::string line;
@@ -137,9 +141,12 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "fun_voice_mode") cfg.funVoiceMode = static_cast<FunVoiceMode>(std::clamp(std::stoi(val), 0, 7));
             else if (key == "fun_voice_amount") cfg.funVoiceAmount = std::clamp(std::stof(val), 0.1f, 1.0f);
             else if (key == "start_minimized") cfg.startMinimized = (val == "1");
+            else if (key == "show_q_factor") cfg.showQFactor = (val != "0");
+            else if (key == "onboarding_done") { cfg.onboardingDone = (val == "1"); hasOnboardingKey = true; }
         } catch (...) {
         }
     }
+    if (!hasOnboardingKey) cfg.onboardingDone = true;
 
     // Seamless migration from legacy personal preset names to official Klara_normal.txt / Klara_game.txt
     std::error_code ec;
@@ -198,6 +205,8 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "fun_voice_mode=" << static_cast<int>(cfg.funVoiceMode) << "\n";
     out << "fun_voice_amount=" << cfg.funVoiceAmount << "\n";
     out << "start_minimized=" << (cfg.startMinimized ? "1" : "0") << "\n";
+    out << "show_q_factor=" << (cfg.showQFactor ? "1" : "0") << "\n";
+    out << "onboarding_done=" << (cfg.onboardingDone ? "1" : "0") << "\n";
     return out.good();
 }
 
