@@ -123,16 +123,34 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "dereverb_amount") cfg.dereverbAmount = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "input_gain_db") cfg.inputGainDb = std::clamp(std::stof(val), -12.0f, 24.0f);
             else if (key == "voice_fx_enabled") cfg.voiceFxEnabled = (val == "1");
+            else if (key == "voice_preset_idx") cfg.voicePresetIdx = std::clamp(std::stoi(val), 0, 5);
             else if (key == "color_x") cfg.colorX = std::clamp(std::stof(val), -1.0f, 1.0f);
             else if (key == "color_y") cfg.colorY = std::clamp(std::stof(val), -1.0f, 1.0f);
             else if (key == "warmth_amount") cfg.warmthAmount = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "deesser_amount") cfg.deEsserAmount = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "comp_amount") cfg.compAmount = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "custom_color_x") cfg.customColorX = std::clamp(std::stof(val), -1.0f, 1.0f);
+            else if (key == "custom_color_y") cfg.customColorY = std::clamp(std::stof(val), -1.0f, 1.0f);
+            else if (key == "custom_warmth") cfg.customWarmth = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "custom_deesser") cfg.customDeEsser = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "custom_comp") cfg.customComp = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "fun_voice_mode") cfg.funVoiceMode = static_cast<FunVoiceMode>(std::clamp(std::stoi(val), 0, 7));
             else if (key == "fun_voice_amount") cfg.funVoiceAmount = std::clamp(std::stof(val), 0.1f, 1.0f);
             else if (key == "start_minimized") cfg.startMinimized = (val == "1");
         } catch (...) {
         }
+    }
+
+    // Seamless migration from legacy personal preset names to official Klara_normal.txt / Klara_game.txt
+    std::error_code ec;
+    fs::path eqDir(getLocalEqProfilesDir());
+    if (toLower(cfg.normalEqFile) == L"apo_yuandao_normal.txt" &&
+        !fs::exists(eqDir / cfg.normalEqFile, ec) && fs::exists(eqDir / L"Klara_normal.txt", ec)) {
+        cfg.normalEqFile = L"Klara_normal.txt";
+    }
+    if (toLower(cfg.gameEqFile) == L"apo_yuandao_e9.txt" &&
+        !fs::exists(eqDir / cfg.gameEqFile, ec) && fs::exists(eqDir / L"Klara_game.txt", ec)) {
+        cfg.gameEqFile = L"Klara_game.txt";
     }
     return true;
 }
@@ -166,15 +184,98 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "dereverb_amount=" << cfg.dereverbAmount << "\n";
     out << "input_gain_db=" << cfg.inputGainDb << "\n";
     out << "voice_fx_enabled=" << (cfg.voiceFxEnabled ? "1" : "0") << "\n";
+    out << "voice_preset_idx=" << cfg.voicePresetIdx << "\n";
     out << "color_x=" << cfg.colorX << "\n";
     out << "color_y=" << cfg.colorY << "\n";
     out << "warmth_amount=" << cfg.warmthAmount << "\n";
     out << "deesser_amount=" << cfg.deEsserAmount << "\n";
     out << "comp_amount=" << cfg.compAmount << "\n";
+    out << "custom_color_x=" << cfg.customColorX << "\n";
+    out << "custom_color_y=" << cfg.customColorY << "\n";
+    out << "custom_warmth=" << cfg.customWarmth << "\n";
+    out << "custom_deesser=" << cfg.customDeEsser << "\n";
+    out << "custom_comp=" << cfg.customComp << "\n";
     out << "fun_voice_mode=" << static_cast<int>(cfg.funVoiceMode) << "\n";
     out << "fun_voice_amount=" << cfg.funVoiceAmount << "\n";
     out << "start_minimized=" << (cfg.startMinimized ? "1" : "0") << "\n";
     return out.good();
+}
+
+bool ConfigStore::exportBundle(const AppConfig& cfg, const std::wstring& eqDir, const std::wstring& outFilePath) {
+    save(cfg);
+    std::ifstream cfgIn(fs::path(getConfigFilePath()), std::ios::binary);
+    if (!cfgIn.is_open()) return false;
+
+    std::ofstream out(fs::path(outFilePath), std::ios::binary | std::ios::trunc);
+    if (!out.is_open()) return false;
+
+    out << "# KLARA_BUNDLE_V1\n";
+    out << "[KLARA_SETTINGS]\n";
+    out << cfgIn.rdbuf() << "\n";
+
+    std::error_code ec;
+    if (fs::is_directory(fs::path(eqDir), ec)) {
+        for (const auto& entry : fs::directory_iterator(fs::path(eqDir), ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            if (toLower(entry.path().extension().wstring()) != L".txt") continue;
+            std::ifstream eqIn(entry.path(), std::ios::binary);
+            if (!eqIn.is_open()) continue;
+            out << "[EQ_PROFILE:" << wideToUtf8(entry.path().filename().wstring()) << "]\n";
+            out << eqIn.rdbuf() << "\n";
+        }
+    }
+    return out.good();
+}
+
+bool ConfigStore::importBundle(AppConfig& cfg, const std::wstring& eqDir, const std::wstring& inFilePath) {
+    std::ifstream in(fs::path(inFilePath), std::ios::binary);
+    if (!in.is_open()) return false;
+
+    std::string line;
+    std::string section;
+    std::string settingsBuf;
+    std::vector<std::pair<std::string, std::string>> eqFiles;
+
+    while (std::getline(in, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line == "[KLARA_SETTINGS]") {
+            section = "SETTINGS";
+            continue;
+        }
+        if (line.rfind("[EQ_PROFILE:", 0) == 0 && line.back() == ']') {
+            std::string fname = line.substr(12, line.size() - 13);
+            if (!fname.empty() && fname.find("..") == std::string::npos &&
+                fname.find('/') == std::string::npos && fname.find('\\') == std::string::npos) {
+                eqFiles.emplace_back(fname, "");
+                section = "EQ";
+            } else {
+                section.clear();
+            }
+            continue;
+        }
+        if (section == "SETTINGS") {
+            settingsBuf += line + "\n";
+        } else if (section == "EQ" && !eqFiles.empty()) {
+            eqFiles.back().second += line + "\n";
+        }
+    }
+
+    if (settingsBuf.empty() && eqFiles.empty()) return false;
+
+    std::error_code ec;
+    fs::create_directories(fs::path(eqDir), ec);
+    for (const auto& kv : eqFiles) {
+        std::ofstream eqOut(fs::path(eqDir) / utf8ToWide(kv.first), std::ios::binary | std::ios::trunc);
+        if (eqOut.is_open()) eqOut.write(kv.second.data(), static_cast<std::streamsize>(kv.second.size()));
+    }
+
+    if (!settingsBuf.empty()) {
+        std::ofstream cfgOut(fs::path(getConfigFilePath()), std::ios::binary | std::ios::trunc);
+        if (cfgOut.is_open()) cfgOut.write(settingsBuf.data(), static_cast<std::streamsize>(settingsBuf.size()));
+        cfgOut.close();
+        load(cfg);
+    }
+    return true;
 }
 
 bool ConfigStore::isAutoRunEnabled() {

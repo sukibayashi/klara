@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Klara VERSION 1.3.0 LANGUAGES C CXX)
+project(Klara VERSION 1.4.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,6 +70,8 @@ add_executable(Klara WIN32
     src/dsp_engine.cpp
     src/deepfilter_loader.cpp
     src/wasapi_router.cpp
+    src/updater.cpp
+    src/autoeq_db.cpp
     src/tray_app.cpp
     src/app.manifest
 )
@@ -112,4 +114,5 @@ target_link_libraries(Klara PRIVATE
     uxtheme
     dwmapi
     imm32
+    winhttp
 )

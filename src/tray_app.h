@@ -1,16 +1,21 @@
 #pragma once
 
 #include "app_config.h"
+#include "autoeq_db.h"
 #include "eapo_manager.h"
 #include "eq_profile.h"
 #include "klara_apo_installer.h"
 #include "process_monitor.h"
+#include "updater.h"
 #include "wasapi_router.h"
 
 #include <windows.h>
 #include <shellapi.h>
 
+#include <atomic>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -30,6 +35,7 @@ public:
 
     bool init(bool startMinimized);
     int runMessageLoop();
+    void setVersionOverride(const std::string& ver) { versionOverride_ = ver; }
 
     static constexpr const wchar_t* kWindowClassName = L"KlaraMainWindow";
 
@@ -52,17 +58,31 @@ private:
 
     float S(float px) const { return px * uiScale_; }
 
-    // Single-Screen Horizontal Dual-Pane Layout (Left: EQ Studio, Right: Mic Studio)
+    // Single-Screen Horizontal Dual-Pane Layout (Borderless Titlebar + Status Bar + Left EQ + Right Mic)
+    void drawCustomTitlebar(float width);
     void drawTopHeader(float width);
     void drawLeftEqPane(float width, float height);
     void drawRightMicPane(float width, float height);
 
-    // Clean Modals (Apo Engine Manager, Game Auto-Switch Manager, Calibration, Window Picker, Save As)
+    // Clean Modals
     void drawApoEngineModal();
     void drawGameManagerModal();
     void drawCalibWizardModal();
     void drawWindowPickerModal();
     void drawSaveAsEqModal();
+    void drawAboutModal();
+    void drawUpdateModal();
+    void drawHeadphoneMatchModal();
+
+    // Background async helpers (Update check/download + AutoEq 5000+ DB + Config export/import)
+    std::string effectiveVersion() const { return versionOverride_.empty() ? AppUpdater::kCurrentVersion : versionOverride_; }
+    void startUpdateCheckAsync(bool userTriggered = false);
+    void startUpdateDownloadAsync();
+    void startAutoEqLoadAsync(bool forceOnline = false);
+    void applyAutoEqSelection(const AutoEqEntry& entry);
+    void exportFullConfig();
+    void importFullConfig();
+    void markVoiceCustom();
 
     // EQ editor & APO helpers
     void loadProfileIntoEditor(const std::wstring& fileName);
@@ -84,7 +104,7 @@ private:
     void pushDspParams();
     void evaluateEqState(bool forceApply = false);
     void toggleMicEngine(bool enable);
-    void applyVoicePreset(float x, float y, float warmth, float deEsser, float comp);
+    void applyVoicePreset(int idx, float x, float y, float warmth, float deEsser, float comp);
     void addGameProcess(const std::wstring& exeName);
     void browseExeFile();
     void saveConfig();
@@ -123,10 +143,12 @@ private:
     UINT taskbarCreatedMsg_ = 0;
 
     bool themeDirty_ = false;
+    bool dpiDirty_ = false;
     bool hideToTrayPending_ = false;
     int micBootRetryCount_ = 0;
     HWINEVENTHOOK fgEventHook_ = nullptr;
     static TrayApp* sInstance_;
+    std::string versionOverride_;
 
     // Core subsystems
     AppConfig config_;
@@ -186,6 +208,34 @@ private:
 
     std::string noticePopupText_;
     bool openNoticeModal_ = false;
+
+    // About Klara + GitHub Auto-Updater state
+    bool openAboutModal_ = false;
+    bool openUpdateModal_ = false;
+    bool updateCheckedOnce_ = false;
+    std::mutex updateMutex_;
+    UpdateReleaseInfo updateInfo_;
+    std::atomic<bool> updateCheckRunning_{false};
+    std::atomic<bool> updateCheckUserTriggered_{false};
+    std::atomic<bool> updateCheckDoneNotify_{false};
+    std::atomic<bool> updateDownloading_{false};
+    std::atomic<bool> updateDownloadCancel_{false};
+    std::atomic<float> updateDownloadProgress_{0.0f};
+    std::string updateDownloadErr_;
+    std::thread updateThread_;
+    std::thread updateDlThread_;
+
+    // AutoEq 5,000+ Headphone Database modal state
+    bool openAutoEqModal_ = false;
+    std::mutex autoEqMutex_;
+    std::vector<AutoEqEntry> autoEqEntries_;
+    std::wstring detectedPlaybackDevName_;
+    int detectedAutoEqIdx_ = -1;
+    std::atomic<bool> autoEqLoading_{false};
+    bool autoEqOnlineLoaded_ = false;
+    char autoEqSearch_[128] = {};
+    std::string autoEqStatusMsg_;
+    std::thread autoEqThread_;
 
     std::unordered_map<std::wstring, ID3D11ShaderResourceView*> gameIconCache_;
     bool autoRunEnabled_ = false;

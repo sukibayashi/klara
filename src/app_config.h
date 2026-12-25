@@ -26,8 +26,8 @@ struct AppConfig {
 
     // Equalizer APO target config.txt path
     std::wstring eapoConfigDir = L"C:\\Program Files\\EqualizerAPO\\config";
-    std::wstring normalEqFile = L"APO_yuandao_normal.txt";
-    std::wstring gameEqFile = L"APO_yuandao_e9.txt";
+    std::wstring normalEqFile = L"Klara_normal.txt";
+    std::wstring gameEqFile = L"Klara_game.txt";
     EqSwitchMode eqMode = EqSwitchMode::Auto;
     std::vector<std::wstring> gameProcesses;
 
@@ -50,11 +50,19 @@ struct AppConfig {
 
     // Studio Voice Color & FX
     bool voiceFxEnabled = true;
-    float colorX = -0.35f;    // -1 (Lo/Warm) .. +1 (Hi/Bright)
-    float colorY = -0.25f;    // -1 (Dry) .. +1 (Studio Plate Reverb)
+    int voicePresetIdx = 4;      // 0..4 built-in presets, 5 = Custom
+    float colorX = -0.15f;       // -1 (Lo/Warm) .. +1 (Hi/Bright)
+    float colorY =  0.22f;       // -1 (Dry) .. +1 (Studio Plate Reverb)
     float warmthAmount = 0.35f;  // Tube even-harmonic vocal warmth
-    float deEsserAmount = 0.45f; // Dynamic 5.5-9.5kHz sibilance softener
-    float compAmount = 0.40f;    // Studio vocal compressor
+    float deEsserAmount = 0.50f; // Dynamic 5.5-9.5kHz sibilance softener
+    float compAmount = 0.35f;    // Studio vocal compressor
+
+    // Saved User Custom Voice Studio slot (restored when clicking "自定义 / Custom")
+    float customColorX = 0.0f;
+    float customColorY = -0.25f;
+    float customWarmth = 0.30f;
+    float customDeEsser = 0.45f;
+    float customComp = 0.40f;
 
     // Fun Voice Effects
     FunVoiceMode funVoiceMode = FunVoiceMode::Off;
@@ -71,6 +79,8 @@ public:
     static std::wstring getConfigFilePath();
     static bool load(AppConfig& outConfig);
     static bool save(const AppConfig& config);
+    static bool exportBundle(const AppConfig& config, const std::wstring& eqDir, const std::wstring& outFilePath);
+    static bool importBundle(AppConfig& config, const std::wstring& eqDir, const std::wstring& inFilePath);
 
     static bool isAutoRunEnabled();
     static bool setAutoRunEnabled(bool enable);
