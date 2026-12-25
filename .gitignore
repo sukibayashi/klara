@@ -8,6 +8,12 @@ build/
 *.exp
 *.lib
 
+# User personal backups & downloaded headphone presets (keep default Klara presets tracked)
+*.klara
+eq_profiles/*.txt
+!eq_profiles/Klara_normal.txt
+!eq_profiles/Klara_game.txt
+
 # IDE & OS temporary files
 .vs/
 .vscode/
