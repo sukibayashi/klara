@@ -159,41 +159,109 @@ bool AppUpdater::httpGetToString(const std::wstring& url, std::string& outBody, 
     return ok;
 }
 
-bool AppUpdater::checkLatestRelease(const std::string& currentVersion, UpdateReleaseInfo& outInfo) {
-    outInfo = {};
-    std::string json;
-    if (!httpGetToString(L"https://api.github.com/repos/sukibayashi/klara/releases/latest", json, 7000)) {
+bool resolveGithubLatestTagViaRedirect(std::string& outTag, std::string& outReleaseUrl) {
+    outTag.clear();
+    outReleaseUrl.clear();
+    HINTERNET hSession = WinHttpOpen(L"Klara-Updater/1.4",
+                                     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSession) return false;
+    WinHttpSetTimeouts(hSession, 7000, 7000, 7000, 7000);
+
+    HINTERNET hConnect = WinHttpConnect(hSession, L"github.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hConnect) { WinHttpCloseHandle(hSession); return false; }
+
+    HINTERNET hRequest = WinHttpOpenRequest(hConnect, L"HEAD", L"/sukibayashi/klara/releases/latest", nullptr,
+                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hRequest) {
+        WinHttpCloseHandle(hConnect);
+        WinHttpCloseHandle(hSession);
         return false;
     }
 
-    std::string tag;
-    if (!extractJsonString(json, "tag_name", tag) || tag.empty()) return false;
+    DWORD noRedir = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    WinHttpSetOption(hRequest, WINHTTP_OPTION_REDIRECT_POLICY, &noRedir, sizeof(noRedir));
+
+    bool ok = false;
+    if (WinHttpSendRequest(hRequest, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(hRequest, nullptr)) {
+        wchar_t locBuf[1024] = {};
+        DWORD locSize = sizeof(locBuf);
+        if (WinHttpQueryHeaders(hRequest, WINHTTP_QUERY_LOCATION, WINHTTP_HEADER_NAME_BY_INDEX,
+                                locBuf, &locSize, WINHTTP_NO_HEADER_INDEX)) {
+            std::string loc = ConfigStore::wideToUtf8(locBuf);
+            const std::string marker = "/releases/tag/";
+            size_t pos = loc.find(marker);
+            if (pos != std::string::npos) {
+                std::string tag = loc.substr(pos + marker.size());
+                while (!tag.empty() && (tag.back() == '/' || tag.back() == '\r' || tag.back() == '\n')) tag.pop_back();
+                if (!tag.empty()) {
+                    outTag = tag;
+                    outReleaseUrl = loc;
+                    ok = true;
+                }
+            }
+        }
+    }
+
+    WinHttpCloseHandle(hRequest);
+    WinHttpCloseHandle(hConnect);
+    WinHttpCloseHandle(hSession);
+    return ok;
+}
+
+bool AppUpdater::checkLatestRelease(const std::string& currentVersion, UpdateReleaseInfo& outInfo) {
+    outInfo = {};
+    std::string json;
+    if (httpGetToString(L"https://api.github.com/repos/sukibayashi/klara/releases/latest", json, 6500)) {
+        std::string tag;
+        if (extractJsonString(json, "tag_name", tag) && !tag.empty()) {
+            outInfo.tagName = tag;
+            outInfo.latestVersion = (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
+            extractJsonString(json, "html_url", outInfo.releaseUrl);
+            extractJsonString(json, "body", outInfo.releaseNotes);
+            if (outInfo.releaseUrl.empty()) {
+                outInfo.releaseUrl = "https://github.com/sukibayashi/klara/releases/tag/" + tag;
+            }
+
+            // Look for direct Klara.exe asset download URL in release assets
+            size_t searchPos = 0;
+            while (true) {
+                size_t pos = json.find("\"browser_download_url\"", searchPos);
+                if (pos == std::string::npos) break;
+                std::string dlUrl;
+                if (extractJsonString(json, "browser_download_url", dlUrl, pos)) {
+                    std::string low = dlUrl;
+                    std::transform(low.begin(), low.end(), low.begin(),
+                                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                    if (low.size() >= 9 && low.substr(low.size() - 9) == "klara.exe") {
+                        outInfo.exeDownloadUrl = dlUrl;
+                        break;
+                    }
+                }
+                searchPos = pos + 22;
+            }
+            if (outInfo.exeDownloadUrl.empty()) {
+                outInfo.exeDownloadUrl = "https://github.com/sukibayashi/klara/releases/download/" + tag + "/Klara.exe";
+            }
+
+            outInfo.hasUpdate = (compareVersions(outInfo.latestVersion, currentVersion) > 0);
+            return true;
+        }
+    }
+
+    // Zero-rate-limit fallback: HEAD https://github.com/sukibayashi/klara/releases/latest (works even on shared VPN/proxy IPs!)
+    std::string tag, relUrl;
+    if (!resolveGithubLatestTagViaRedirect(tag, relUrl)) {
+        return false;
+    }
 
     outInfo.tagName = tag;
     outInfo.latestVersion = (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
-    extractJsonString(json, "html_url", outInfo.releaseUrl);
-    extractJsonString(json, "body", outInfo.releaseNotes);
-    if (outInfo.releaseUrl.empty()) {
-        outInfo.releaseUrl = "https://github.com/sukibayashi/klara/releases/latest";
-    }
-
-    // Look for direct Klara.exe asset download URL in release assets
-    size_t searchPos = 0;
-    while (true) {
-        size_t pos = json.find("\"browser_download_url\"", searchPos);
-        if (pos == std::string::npos) break;
-        std::string dlUrl;
-        if (extractJsonString(json, "browser_download_url", dlUrl, pos)) {
-            std::string low = dlUrl;
-            std::transform(low.begin(), low.end(), low.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (low.size() >= 9 && low.substr(low.size() - 9) == "klara.exe") {
-                outInfo.exeDownloadUrl = dlUrl;
-                break;
-            }
-        }
-        searchPos = pos + 22;
-    }
-
+    outInfo.releaseUrl = relUrl;
+    outInfo.exeDownloadUrl = "https://github.com/sukibayashi/klara/releases/download/" + tag + "/Klara.exe";
+    outInfo.releaseNotes = "GitHub Release " + tag + " is ready to install.\n"
+                           "Click \"Download & Restart\" to download Klara.exe and upgrade automatically.";
     outInfo.hasUpdate = (compareVersions(outInfo.latestVersion, currentVersion) > 0);
     return true;
 }
