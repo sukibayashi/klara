@@ -2,7 +2,7 @@
 
 > 极简、轻巧、反作弊安全的 Windows 桌面音频与麦克风处理工具（C++20 / Dear ImGui + DX11 / WASAPI）
 
-![Version](https://img.shields.io/badge/version-v1.2.5-0ea5e9)
+![Version](https://img.shields.io/badge/version-v1.3.0-007aff)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
@@ -40,6 +40,10 @@
 ```
 
 ## 版本记录
+- **v1.3.0（Apple macOS 极简陶瓷美学大升级）**：
+  - **OKLCH 陶瓷白 & 曜石蓝灰双主题**：重构全套色彩与明度层级，拿掉冗余 1px 硬框套娃，改用多层极柔空间投影与柔和色相微偏表面（完全零纯黑/纯白刺眼背景）。
+  - **3 档苹果级排版层级**：引入半粗体分区标题（`msyhbd`）+ 标准正文 + 精致小号刻度/数值（关闭回托盘时随 DX11 一并彻底释放，0 显存残留）。
+  - **Apple 触感控件与 120ms 丝滑微动效**：EQ 模式栏升级为 macOS 一体式弹性滑动分段控件（Segmented Control）；右侧全线滑块升级为 Apple Control Center 圆润胶囊滑块（左标题右数值，零遮挡）；Toggle 开关加入平滑阻尼过渡；顶部状态与运行态改用克制柔和的语义微着色胶囊；EQ 频响波形升级为 GPU 逐顶点垂直渐隐透明填充（Apple 音频/股市曲线质感）。
 - **v1.2.5（游戏零干扰性能优化版）**：
   - **缩至托盘彻底销毁 DX11 设备 & 后台失焦自动停帧**：收起托盘后彻底释放 DX11/SwapChain 与 GPU 上下文，大幅清理显卡驱动线程、退出 `GPU (C+G)` 进程队列；窗口切到游戏背后自动降频避免与全屏游戏抢显卡。
   - **方案 A 静音休眠 + 游戏自动切极轻 RNNoise**：新增「DeepFilterNet3（游戏自动切极轻）」默认模式，静音超过 0.5 秒自动跳过 DeepFilterNet3、512 点 FFT 去回声与人声混响计算（纯静音近乎 0% CPU），检测到游戏启动自动切换极轻 RNNoise（单核 ~1%）、退出游戏自动恢复。

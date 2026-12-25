@@ -19,6 +19,7 @@ struct ID3D11DeviceContext;
 struct IDXGISwapChain;
 struct ID3D11RenderTargetView;
 struct ID3D11ShaderResourceView;
+struct ImFont;
 
 namespace audiohub {
 
@@ -110,6 +111,10 @@ private:
     IDXGISwapChain* swapChain_ = nullptr;
     ID3D11RenderTargetView* mainRtv_ = nullptr;
     bool imguiReady_ = false;
+    ImFont* fontRegular_ = nullptr;
+    ImFont* fontBold_ = nullptr;
+    ImFont* fontSmall_ = nullptr;
+    float eqModeAnimPos_ = 1.0f;
 
     // Tray
     NOTIFYICONDATAW nid_{};

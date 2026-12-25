@@ -83,92 +83,309 @@ struct ThemePalette {
 
 ThemePalette getTheme(bool dark) {
     if (dark) {
+        // Apple macOS Obsidian Slate (OKLCH-harmonized cool obsidian — zero pure #000!)
         return {
-            ImVec4(0.067f, 0.082f, 0.114f, 1.0f), // #11151D winBg
-            ImVec4(0.090f, 0.110f, 0.153f, 1.0f), // #171C27 headerBg
-            ImVec4(0.110f, 0.133f, 0.180f, 1.0f), // #1C222E cardBg
-            ImVec4(0.082f, 0.102f, 0.141f, 1.0f), // #151A24 cardSubBg
-            ImVec4(0.196f, 0.235f, 0.310f, 1.0f), // #323C4F cardBorder
-            ImVec4(0.149f, 0.180f, 0.243f, 1.0f), // #262E3E inputBg
-            ImVec4(0.212f, 0.255f, 0.341f, 1.0f), // #364157 inputHover
-            ImVec4(0.953f, 0.969f, 0.988f, 1.0f), // #F3F7FC textPrimary
-            ImVec4(0.600f, 0.663f, 0.753f, 1.0f), // #99A9C0 textSecondary
+            ImVec4(0.055f, 0.067f, 0.090f, 1.0f), // #0E1117 winBg
+            ImVec4(0.086f, 0.106f, 0.141f, 1.0f), // #161B24 headerBg
+            ImVec4(0.086f, 0.106f, 0.141f, 1.0f), // #161B24 cardBg
+            ImVec4(0.067f, 0.086f, 0.122f, 1.0f), // #11161F cardSubBg
+            ImVec4(1.000f, 1.000f, 1.000f, 0.075f), // hairline translucent border
+            ImVec4(0.118f, 0.145f, 0.200f, 1.0f), // #1E2533 inputBg
+            ImVec4(0.161f, 0.196f, 0.267f, 1.0f), // #293244 inputHover
+            ImVec4(0.945f, 0.961f, 0.980f, 1.0f), // #F1F5FA textPrimary
+            ImVec4(0.545f, 0.596f, 0.678f, 1.0f), // #8B98AD textSecondary
 
-            ImVec4(0.055f, 0.647f, 0.914f, 1.0f), // #0EA5E9 vivid sky
-            ImVec4(0.220f, 0.741f, 0.973f, 1.0f), // #38BDF8 brighter hover
-            ImVec4(0.008f, 0.518f, 0.780f, 1.0f), // #0284C7 active
+            ImVec4(0.039f, 0.518f, 1.000f, 1.0f), // #0A84FF Apple Dark Blue
+            ImVec4(0.220f, 0.608f, 1.000f, 1.0f), // #389BFF hover
+            ImVec4(0.020f, 0.431f, 0.859f, 1.0f), // active
 
-            ImVec4(0.976f, 0.451f, 0.086f, 1.0f), // #F97316 vivid orange
-            ImVec4(0.984f, 0.573f, 0.235f, 1.0f), // #FB923C brighter hover
-            ImVec4(0.918f, 0.345f, 0.047f, 1.0f), // #EA580C active
+            ImVec4(1.000f, 0.624f, 0.039f, 1.0f), // #FF9F0A Apple Dark Orange
+            ImVec4(1.000f, 0.702f, 0.251f, 1.0f), // hover
+            ImVec4(0.878f, 0.518f, 0.000f, 1.0f), // active
 
-            ImVec4(0.133f, 0.773f, 0.369f, 1.0f), // #22C55E vivid green
-            ImVec4(0.290f, 0.871f, 0.502f, 1.0f), // #4ADE80 brighter hover
-            ImVec4(0.086f, 0.639f, 0.290f, 1.0f), // #16A34A active
+            ImVec4(0.188f, 0.820f, 0.345f, 1.0f), // #30D158 Apple Dark Green
+            ImVec4(0.322f, 0.878f, 0.455f, 1.0f), // hover
+            ImVec4(0.129f, 0.690f, 0.275f, 1.0f), // active
 
-            ImVec4(0.937f, 0.267f, 0.267f, 1.0f), // #EF4444 vivid red
-            ImVec4(0.973f, 0.443f, 0.443f, 1.0f), // #F87171 brighter hover
-            ImVec4(0.863f, 0.149f, 0.149f, 1.0f), // #DC2626 active
+            ImVec4(1.000f, 0.271f, 0.227f, 1.0f), // #FF453A Apple Dark Red
+            ImVec4(1.000f, 0.412f, 0.380f, 1.0f), // hover
+            ImVec4(0.859f, 0.188f, 0.157f, 1.0f), // active
 
-            ImVec4(0.055f, 0.071f, 0.102f, 1.0f), // #0E121A graphBg
-            ImVec4(0.145f, 0.184f, 0.251f, 1.0f), // graphGrid
-            ImVec4(0.300f, 0.365f, 0.460f, 1.0f), // graphZero
-            ImVec4(0.086f, 0.106f, 0.145f, 0.0f),
-            ImVec4(0.270f, 0.320f, 0.410f, 0.85f)
+            ImVec4(0.067f, 0.086f, 0.122f, 1.0f), // #11161F graphBg (recessed well)
+            ImVec4(1.000f, 1.000f, 1.000f, 0.055f), // ultra-fine graphGrid
+            ImVec4(1.000f, 1.000f, 1.000f, 0.160f), // calm graphZero
+            ImVec4(0.055f, 0.067f, 0.090f, 0.0f),
+            ImVec4(0.320f, 0.370f, 0.460f, 0.75f)
         };
     }
+    // Apple macOS Ceramic White (OKLCH-harmonized cool ceramic — zero pure #fff glare, soft depth!)
     return {
-        ImVec4(0.945f, 0.957f, 0.976f, 1.0f), // #F1F4F9 winBg
-        ImVec4(1.000f, 1.000f, 1.000f, 1.0f), // #FFFFFF headerBg
-        ImVec4(1.000f, 1.000f, 1.000f, 1.0f), // #FFFFFF cardBg
-        ImVec4(0.965f, 0.976f, 0.988f, 1.0f), // #F6F9FC cardSubBg
-        ImVec4(0.855f, 0.886f, 0.925f, 1.0f), // #DAE2EC cardBorder
-        ImVec4(0.945f, 0.961f, 0.980f, 1.0f), // #F1F5F9 inputBg
-        ImVec4(0.875f, 0.914f, 0.965f, 1.0f), // #DFE9F6 crisp sky hover
-        ImVec4(0.071f, 0.102f, 0.165f, 1.0f), // #121A2A textPrimary
-        ImVec4(0.365f, 0.431f, 0.525f, 1.0f), // #5D6E86 textSecondary
+        ImVec4(0.949f, 0.957f, 0.973f, 1.0f), // #F2F4F8 winBg (cool ceramic canvas)
+        ImVec4(0.988f, 0.992f, 1.000f, 1.0f), // #FCFDFF headerBg (lifted ceramic)
+        ImVec4(0.988f, 0.992f, 1.000f, 1.0f), // #FCFDFF cardBg (lifted ceramic)
+        ImVec4(0.953f, 0.965f, 0.980f, 1.0f), // #F3F6FA cardSubBg (soft recessed well)
+        ImVec4(0.059f, 0.090f, 0.165f, 0.065f), // whisper-thin hairline border (kills 1px cage!)
+        ImVec4(0.925f, 0.937f, 0.961f, 1.0f), // #ECEFF5 inputBg (soft macOS pill fill)
+        ImVec4(0.886f, 0.906f, 0.945f, 1.0f), // #E2E7F1 inputHover
+        ImVec4(0.075f, 0.094f, 0.133f, 1.0f), // #131822 textPrimary (crisp obsidian ink)
+        ImVec4(0.392f, 0.439f, 0.518f, 1.0f), // #647084 textSecondary (calm slate)
 
-        ImVec4(0.008f, 0.518f, 0.855f, 1.0f), // #0284DA vivid blue
-        ImVec4(0.078f, 0.620f, 0.980f, 1.0f), // #149EFA bright hover
-        ImVec4(0.008f, 0.412f, 0.690f, 1.0f), // #0269B0 active
+        ImVec4(0.000f, 0.478f, 1.000f, 1.0f), // #007AFF Apple System Blue
+        ImVec4(0.000f, 0.400f, 0.878f, 1.0f), // #0066E0 hover
+        ImVec4(0.000f, 0.322f, 0.722f, 1.0f), // #0052B8 active
 
-        ImVec4(0.945f, 0.380f, 0.055f, 1.0f), // #F1610E vivid orange
-        ImVec4(0.992f, 0.494f, 0.145f, 1.0f), // #FD7E25 bright hover
-        ImVec4(0.808f, 0.302f, 0.035f, 1.0f), // #CE4D09 active
+        ImVec4(0.961f, 0.486f, 0.000f, 1.0f), // #F57C00 Refined Focus Orange
+        ImVec4(0.878f, 0.431f, 0.000f, 1.0f), // hover
+        ImVec4(0.753f, 0.357f, 0.000f, 1.0f), // active
 
-        ImVec4(0.086f, 0.639f, 0.290f, 1.0f), // #16A34A vivid emerald
-        ImVec4(0.133f, 0.773f, 0.369f, 1.0f), // #22C55E bright hover
-        ImVec4(0.063f, 0.525f, 0.235f, 1.0f), // #10863C active
+        ImVec4(0.133f, 0.694f, 0.357f, 1.0f), // #22B15B Apple System Green
+        ImVec4(0.106f, 0.608f, 0.306f, 1.0f), // hover
+        ImVec4(0.082f, 0.514f, 0.255f, 1.0f), // active
 
-        ImVec4(0.863f, 0.149f, 0.149f, 1.0f), // #DC2626 vivid crimson
-        ImVec4(0.953f, 0.275f, 0.275f, 1.0f), // #F34646 bright hover
-        ImVec4(0.725f, 0.110f, 0.110f, 1.0f), // #B91C1C active
+        ImVec4(0.898f, 0.224f, 0.208f, 1.0f), // #E53935 Apple System Red
+        ImVec4(0.820f, 0.180f, 0.165f, 1.0f), // hover
+        ImVec4(0.710f, 0.137f, 0.125f, 1.0f), // active
 
-        ImVec4(0.976f, 0.984f, 0.996f, 1.0f), // #F9FBFE graphBg
-        ImVec4(0.875f, 0.906f, 0.945f, 1.0f), // graphGrid
-        ImVec4(0.670f, 0.730f, 0.810f, 1.0f), // graphZero
-        ImVec4(0.945f, 0.957f, 0.976f, 0.0f),
-        ImVec4(0.760f, 0.805f, 0.865f, 0.85f)
+        ImVec4(0.953f, 0.965f, 0.980f, 1.0f), // #F3F6FA graphBg (seamless recessed well)
+        ImVec4(0.059f, 0.090f, 0.165f, 0.060f), // whisper-thin graphGrid
+        ImVec4(0.059f, 0.090f, 0.165f, 0.165f), // calm graphZero
+        ImVec4(0.949f, 0.957f, 0.973f, 0.0f),
+        ImVec4(0.680f, 0.725f, 0.800f, 0.72f)
     };
+}
+
+// Soft multi-layer Apple macOS elevation shadow (replaces heavy 1px borders!)
+void drawSoftCardShadow(ImDrawList* dl, const ImVec2& pMin, const ImVec2& pMax, float rounding, bool isDark, float scale) {
+    if (isDark) {
+        dl->AddRectFilled(ImVec2(pMin.x - 1.0f * scale, pMin.y + 2.0f * scale),
+                          ImVec2(pMax.x + 1.0f * scale, pMax.y + 4.0f * scale),
+                          IM_COL32(0, 0, 0, 55), rounding + 1.0f);
+        return;
+    }
+    // 3-layer ultra-soft diffuse drop shadow (authentic macOS elevated card look)
+    const float r = rounding;
+    dl->AddRectFilled(ImVec2(pMin.x - 1.0f * scale, pMin.y + 1.0f * scale),
+                      ImVec2(pMax.x + 1.0f * scale, pMax.y + 2.5f * scale),
+                      IM_COL32(15, 23, 42, 11), r + 1.0f * scale);
+    dl->AddRectFilled(ImVec2(pMin.x - 2.5f * scale, pMin.y + 3.0f * scale),
+                      ImVec2(pMax.x + 2.5f * scale, pMax.y + 5.5f * scale),
+                      IM_COL32(15, 23, 42, 7), r + 2.5f * scale);
+    dl->AddRectFilled(ImVec2(pMin.x - 4.0f * scale, pMin.y + 5.0f * scale),
+                      ImVec2(pMax.x + 4.0f * scale, pMax.y + 9.0f * scale),
+                      IM_COL32(15, 23, 42, 4), r + 4.0f * scale);
+}
+
+// True per-vertex GPU vertical gradient quad (Apple Stocks / Logic Pro curve glow with ZERO seams!)
+void addVertGradientQuad(ImDrawList* dl, const ImVec2& p0, const ImVec2& p1, float zeroY, ImU32 colTop, ImU32 colBot) {
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    const ImDrawIdx idxBase = static_cast<ImDrawIdx>(dl->_VtxCurrentIdx);
+    dl->PrimReserve(6, 4);
+    dl->PrimWriteVtx(p0, uv, colTop);
+    dl->PrimWriteVtx(p1, uv, colTop);
+    dl->PrimWriteVtx(ImVec2(p1.x, zeroY), uv, colBot);
+    dl->PrimWriteVtx(ImVec2(p0.x, zeroY), uv, colBot);
+    dl->PrimWriteIdx(idxBase + 0); dl->PrimWriteIdx(idxBase + 1); dl->PrimWriteIdx(idxBase + 2);
+    dl->PrimWriteIdx(idxBase + 0); dl->PrimWriteIdx(idxBase + 2); dl->PrimWriteIdx(idxBase + 3);
+}
+
+// Apple-style calm tinted status pill (soft translucent fill + optional glowing dot + crisp tinted text!)
+bool drawSoftStatusPill(const char* id, const char* label, const ImVec2& size,
+                        const ImVec4& accentCol, bool isDark, float scale,
+                        bool showDot = true, const ImVec4* hoverOverrideCol = nullptr) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    bool clicked = ImGui::InvisibleButton(id, size);
+    bool hovered = ImGui::IsItemHovered();
+    bool active = ImGui::IsItemActive();
+
+    ImVec4 c = (hovered && hoverOverrideCol) ? *hoverOverrideCol : accentCol;
+    float bgA = isDark ? (active ? 0.28f : (hovered ? 0.22f : 0.15f))
+                       : (active ? 0.20f : (hovered ? 0.16f : 0.105f));
+    float bdA = isDark ? (hovered ? 0.34f : 0.20f) : (hovered ? 0.24f : 0.14f);
+    float rad = std::round(8.0f * scale);
+
+    dl->AddRectFilled(p, ImVec2(p.x + size.x, p.y + size.y),
+                      ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, bgA)), rad);
+    dl->AddRect(p, ImVec2(p.x + size.x, p.y + size.y),
+                ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, bdA)), rad, 0, 1.0f);
+
+    // Darken text slightly in Light mode for >= 6:1 crisp legibility on tinted background
+    ImVec4 txtCol = isDark ? ImVec4(std::min(1.0f, c.x * 0.85f + 0.25f),
+                                    std::min(1.0f, c.y * 0.85f + 0.25f),
+                                    std::min(1.0f, c.z * 0.85f + 0.25f), 1.0f)
+                           : ImVec4(c.x * 0.72f, c.y * 0.72f, c.z * 0.72f, 1.0f);
+    ImVec2 tsz = ImGui::CalcTextSize(label);
+    const float dotR = showDot ? std::round(3.4f * scale) : 0.0f;
+    const float dotGap = showDot ? std::round(6.5f * scale) : 0.0f;
+    const float contentW = (showDot ? (dotR * 2.0f + dotGap) : 0.0f) + tsz.x;
+    const float startX = std::floor(p.x + (size.x - contentW) * 0.5f);
+    const float cy = p.y + size.y * 0.5f;
+
+    if (showDot) {
+        dl->AddCircleFilled(ImVec2(startX + dotR, cy), dotR + std::round(2.0f * scale),
+                            ImGui::GetColorU32(ImVec4(c.x, c.y, c.z, 0.24f)), 16);
+        dl->AddCircleFilled(ImVec2(startX + dotR, cy), dotR, ImGui::GetColorU32(c), 16);
+    }
+    dl->AddText(ImVec2(startX + (showDot ? (dotR * 2.0f + dotGap) : 0.0f),
+                       std::floor(cy - tsz.y * 0.5f)),
+                ImGui::GetColorU32(txtCol), label);
+    return clicked;
+}
+
+// Authentic macOS Sonoma Segmented Control with ease-out sliding elevated thumb!
+int drawSegmentedControl(const char* id, const char* const* labels, int count, int currentIdx,
+                         float& animPos, float width, float height,
+                         const ThemePalette& th, bool isDark, float scale,
+                         const ImVec4& activeTextCol) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float rad = std::round(10.0f * scale);
+    const float pad = std::round(3.0f * scale);
+    const float segW = (width - pad * 2.0f) / static_cast<float>(count);
+    const float innerH = height - pad * 2.0f;
+
+    // Ease-out exponential glide (Emil Kowalski ~120ms tactile settle)
+    float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.001f, 0.05f);
+    float target = static_cast<float>(currentIdx);
+    animPos += (target - animPos) * (1.0f - std::exp(-20.0f * dt));
+    if (std::fabs(target - animPos) < 0.004f) animPos = target;
+
+    // Recessed capsule track
+    ImVec4 trackCol = isDark ? ImVec4(0.055f, 0.071f, 0.102f, 1.0f) : ImVec4(0.902f, 0.918f, 0.949f, 1.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), ImGui::GetColorU32(trackCol), rad);
+
+    // Subtle vertical dividers between non-adjacent inactive segments
+    for (int i = 1; i < count; ++i) {
+        if (i == currentIdx || i == currentIdx + 1) continue;
+        float dx = std::floor(p.x + pad + i * segW) + 0.5f;
+        dl->AddLine(ImVec2(dx, p.y + std::round(8.0f * scale)),
+                    ImVec2(dx, p.y + height - std::round(8.0f * scale)),
+                    ImGui::GetColorU32(th.graphGrid), 1.0f);
+    }
+
+    // Elevated floating sliding thumb
+    const float thumbX = p.x + pad + animPos * segW;
+    const ImVec2 tMin(std::floor(thumbX), std::floor(p.y + pad));
+    const ImVec2 tMax(std::floor(thumbX + segW), std::floor(p.y + pad + innerH));
+    const float tRad = std::round(7.5f * scale);
+    if (!isDark) {
+        dl->AddRectFilled(ImVec2(tMin.x, tMin.y + 1.0f * scale), ImVec2(tMax.x, tMax.y + 2.0f * scale),
+                          IM_COL32(15, 23, 42, 22), tRad);
+        dl->AddRectFilled(tMin, tMax, IM_COL32(255, 255, 255, 255), tRad);
+        dl->AddRect(tMin, tMax, IM_COL32(15, 23, 42, 16), tRad, 0, 1.0f);
+    } else {
+        dl->AddRectFilled(tMin, tMax, ImGui::GetColorU32(ImVec4(0.176f, 0.216f, 0.294f, 1.0f)), tRad);
+        dl->AddRect(tMin, tMax, IM_COL32(255, 255, 255, 24), tRad, 0, 1.0f);
+    }
+
+    int clickedIdx = -1;
+    for (int i = 0; i < count; ++i) {
+        ImVec2 sMin(p.x + pad + i * segW, p.y + pad);
+        ImGui::SetCursorScreenPos(sMin);
+        std::string segId = std::string(id) + "_" + std::to_string(i);
+        if (ImGui::InvisibleButton(segId.c_str(), ImVec2(segW, innerH))) {
+            clickedIdx = i;
+        }
+        bool hov = ImGui::IsItemHovered();
+        bool isCur = (i == currentIdx);
+        ImVec4 txtCol = isCur ? activeTextCol : (hov ? th.textPrimary : th.textSecondary);
+        ImVec2 sz = ImGui::CalcTextSize(labels[i]);
+        dl->AddText(ImVec2(std::floor(sMin.x + (segW - sz.x) * 0.5f),
+                           std::floor(sMin.y + (innerH - sz.y) * 0.5f)),
+                    ImGui::GetColorU32(txtCol), labels[i]);
+    }
+    // Restore cursor below the segmented control
+    ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + height));
+    ImGui::Dummy(ImVec2(width, 0.0f));
+    return clickedIdx;
+}
+
+// Apple Control Center Capsule Slider: left-aligned label, right-aligned crisp value, smooth full-height tinted fill!
+bool drawAppleCapsuleSlider(const char* id, int* val, int minV, int maxV,
+                            const char* label, const char* valueFmt,
+                            const ImVec4& accentCol, float width, float height,
+                            const ThemePalette& th, bool isDark, float scale) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float rad = std::round(8.5f * scale);
+
+    ImGui::InvisibleButton(id, ImVec2(width, height));
+    bool hovered = ImGui::IsItemHovered();
+    bool active = ImGui::IsItemActive();
+    bool changed = false;
+
+    const ImGuiIO& io = ImGui::GetIO();
+    if (active) {
+        float norm = std::clamp((io.MousePos.x - p.x) / std::max(1.0f, width), 0.0f, 1.0f);
+        int nv = static_cast<int>(std::round(minV + norm * (maxV - minV)));
+        nv = std::clamp(nv, minV, maxV);
+        if (nv != *val) { *val = nv; changed = true; }
+    }
+    if (hovered && std::fabs(io.MouseWheel) > 0.01f) {
+        int step = io.KeyShift ? 5 : 1;
+        int nv = std::clamp(*val + (io.MouseWheel > 0.0f ? step : -step), minV, maxV);
+        if (nv != *val) { *val = nv; changed = true; }
+    }
+
+    float norm = std::clamp(static_cast<float>(*val - minV) / static_cast<float>(std::max(1, maxV - minV)), 0.0f, 1.0f);
+
+    // Track background
+    ImVec4 bg = hovered || active ? th.inputHover : th.inputBg;
+    dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), ImGui::GetColorU32(bg), rad);
+
+    // Smooth filled capsule bar (clamped to clip inside track rounding!)
+    float fillW = norm * width;
+    if (fillW > 2.0f) {
+        float fillAlpha = isDark ? (active ? 0.36f : (hovered ? 0.30f : 0.24f))
+                                 : (active ? 0.24f : (hovered ? 0.20f : 0.155f));
+        dl->PushClipRect(p, ImVec2(p.x + fillW, p.y + height), true);
+        dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height),
+                          ImGui::GetColorU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, fillAlpha)), rad);
+        dl->PopClipRect();
+
+        // Pure Apple Control Center fill (no vertical line cutting across label text; subtle specular edge only when clear of text & hovered/active!)
+        if ((active || hovered) && fillW > std::round(80.0f * scale) && fillW < width - std::round(44.0f * scale)) {
+            float barX = std::floor(p.x + fillW - std::round(3.0f * scale));
+            float barPadY = std::round(7.0f * scale);
+            dl->AddRectFilled(ImVec2(barX, p.y + barPadY),
+                              ImVec2(barX + std::round(2.0f * scale), p.y + height - barPadY),
+                              ImGui::GetColorU32(ImVec4(accentCol.x, accentCol.y, accentCol.z, active ? 0.75f : 0.45f)),
+                              std::round(1.0f * scale));
+        }
+    }
+
+    // Left-aligned label + Right-aligned crisp value (ZERO text/knob collision!)
+    const float padX = std::round(10.0f * scale);
+    ImVec2 lsz = ImGui::CalcTextSize(label);
+    dl->AddText(ImVec2(std::floor(p.x + padX), std::floor(p.y + (height - lsz.y) * 0.5f)),
+                ImGui::GetColorU32(th.textPrimary), label);
+
+    char valBuf[32];
+    std::snprintf(valBuf, sizeof(valBuf), valueFmt, *val);
+    ImVec2 vsz = ImGui::CalcTextSize(valBuf);
+    ImVec4 valCol = (active || hovered) ? accentCol : th.textSecondary;
+    dl->AddText(ImVec2(std::floor(p.x + width - padX - vsz.x), std::floor(p.y + (height - vsz.y) * 0.5f)),
+                ImGui::GetColorU32(valCol), valBuf);
+    return changed;
 }
 
 ImU32 bandNodeColor(size_t idx) {
     static const ImU32 kCols[10] = {
-        IM_COL32(147, 51, 234, 255),  // Vivid Purple
-        IM_COL32(37, 99, 235, 255),   // Vivid Blue
-        IM_COL32(219, 39, 119, 255),  // Vivid Pink
-        IM_COL32(225, 29, 72, 255),   // Vivid Rose
-        IM_COL32(234, 88, 12, 255),   // Vivid Orange
-        IM_COL32(202, 138, 4, 255),   // Rich Gold
-        IM_COL32(101, 163, 13, 255),  // Vivid Lime
-        IM_COL32(13, 148, 136, 255),  // Vivid Teal
-        IM_COL32(8, 145, 178, 255),   // Vivid Cyan
-        IM_COL32(2, 132, 199, 255)    // Vivid Sky
+        IM_COL32(0, 122, 255, 255),
+        IM_COL32(245, 124, 0, 255),
+        IM_COL32(34, 177, 91, 255),
+        IM_COL32(175, 82, 222, 255),
+        IM_COL32(255, 59, 48, 255),
+        IM_COL32(90, 200, 250, 255),
+        IM_COL32(255, 149, 0, 255),
+        IM_COL32(48, 176, 199, 255),
+        IM_COL32(88, 86, 214, 255),
+        IM_COL32(255, 45, 85, 255)
     };
     return kCols[idx % 10];
 }
 
-// High-contrast, high-saturation primary/action button (NEVER washes out to grey on hover!)
+// High-contrast, high-saturation primary CTA button (Apple System Blue / Danger)
 bool drawSolidButton(const char* label, const ImVec2& size,
                      const ImVec4& baseCol, const ImVec4& hoverCol, const ImVec4& activeCol) {
     ImGui::PushStyleColor(ImGuiCol_Button, baseCol);
@@ -182,23 +399,38 @@ bool drawSolidButton(const char* label, const ImVec2& size,
     return clicked;
 }
 
+// Apple iOS/macOS Toggle Switch with 120ms ease-out smooth knob animation & micro drop shadow!
 bool drawToggleSwitch(const char* strId, bool* v, const ImVec4& onCol, const ThemePalette& th, float scale) {
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float height = std::round(20.0f * scale);
+    const float height = std::round(21.0f * scale);
     const float width = std::round(38.0f * scale);
     const float radius = height * 0.5f;
 
     ImGui::InvisibleButton(strId, ImVec2(width, height));
+    ImGuiID myId = ImGui::GetItemID();
     bool clicked = ImGui::IsItemClicked();
     bool hovered = ImGui::IsItemHovered();
     if (clicked) *v = !(*v);
 
-    ImVec4 bg = *v ? onCol : (hovered ? th.inputHover : th.cardBorder);
+    static std::unordered_map<ImGuiID, float> sAnim;
+    float& t = sAnim.try_emplace(myId, *v ? 1.0f : 0.0f).first->second;
+    float target = *v ? 1.0f : 0.0f;
+    float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.001f, 0.05f);
+    t += (target - t) * (1.0f - std::exp(-22.0f * dt));
+    if (std::fabs(target - t) < 0.004f) t = target;
+
+    ImVec4 offBg = hovered ? th.inputHover : ImVec4(th.textSecondary.x, th.textSecondary.y, th.textSecondary.z, 0.28f);
+    ImVec4 bg(offBg.x + (onCol.x - offBg.x) * t,
+              offBg.y + (onCol.y - offBg.y) * t,
+              offBg.z + (onCol.z - offBg.z) * t,
+              offBg.w + (onCol.w - offBg.w) * t);
     dl->AddRectFilled(p, ImVec2(p.x + width, p.y + height), ImGui::GetColorU32(bg), radius);
 
-    float knobX = *v ? (p.x + width - radius) : (p.x + radius);
-    dl->AddCircleFilled(ImVec2(knobX, p.y + radius), radius - std::round(2.5f * scale), IM_COL32(255, 255, 255, 255), 24);
+    float knobX = (p.x + radius) + t * (width - height);
+    float knobR = radius - std::round(2.5f * scale);
+    dl->AddCircleFilled(ImVec2(knobX, p.y + radius + 1.0f * scale), knobR, IM_COL32(15, 23, 42, 34), 24);
+    dl->AddCircleFilled(ImVec2(knobX, p.y + radius), knobR, IM_COL32(255, 255, 255, 255), 24);
     return clicked;
 }
 
@@ -523,7 +755,7 @@ enum class FaderInlineClick { None = 0, EditDb = 1, EditHz = 2 };
 bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
                         const char* bottomLabel, const ImVec4& glowCol,
                         bool selected, bool enabled, bool allowEditHz,
-                        const ThemePalette& th,
+                        const ThemePalette& th, ImFont* fontSmall,
                         float colWidth, float trackBoxHeight, float scale,
                         bool* outClicked = nullptr,
                         FaderInlineClick* outInlineClick = nullptr,
@@ -620,17 +852,25 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
 
     const float cardMargin = std::round(3.0f * scale);
     const bool isColHighlighted = hovered || active || topHovered || botHovered;
-    if (isColHighlighted) {
+
+    static std::unordered_map<ImGuiID, float> sHoverAnim;
+    float& hAnim = sHoverAnim.try_emplace(myId, 0.0f).first->second;
+    float hTarget = isColHighlighted ? 1.0f : 0.0f;
+    float dt = std::clamp(io.DeltaTime, 0.001f, 0.05f);
+    hAnim += (hTarget - hAnim) * (1.0f - std::exp(-22.0f * dt));
+    if (std::fabs(hTarget - hAnim) < 0.004f) hAnim = hTarget;
+
+    if (hAnim > 0.01f) {
         dl->AddRectFilled(
             ImVec2(pos.x + cardMargin, cardTop),
             ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
-            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.11f)),
-            std::round(8.0f * scale));
+            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.095f * hAnim)),
+            std::round(10.0f * scale));
         dl->AddRect(
             ImVec2(pos.x + cardMargin, cardTop),
             ImVec2(pos.x + colWidth - cardMargin, pos.y + trackBoxHeight),
-            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.56f)),
-            std::round(8.0f * scale), 0, 1.2f);
+            ImGui::GetColorU32(ImVec4(glowCol.x, glowCol.y, glowCol.z, 0.38f * hAnim)),
+            std::round(10.0f * scale), 0, 1.0f);
     }
 
     const float railHalfW = std::max(2.0f, std::round(2.0f * scale));
@@ -643,8 +883,8 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
     float thumbY = trackBot - normVal * trackH;
     float zeroY = std::floor(trackBot - normZero * trackH);
 
-    dl->AddLine(ImVec2(centerX - std::round(8.0f * scale), zeroY),
-                ImVec2(centerX + std::round(8.0f * scale), zeroY),
+    dl->AddLine(ImVec2(centerX - std::round(7.0f * scale), zeroY),
+                ImVec2(centerX + std::round(7.0f * scale), zeroY),
                 ImGui::GetColorU32(th.graphZero), 1.0f);
 
     ImVec4 activeCol = enabled ? glowCol : th.textSecondary;
@@ -656,26 +896,33 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
                           ImGui::GetColorU32(activeCol), railHalfW);
     }
 
-    float thumbW = std::round((active ? 26.0f : 22.0f) * scale);
-    float thumbH = std::round(9.0f * scale);
+    // Apple tactile pill thumb with micro drop shadow
+    float thumbW = std::round((active ? 24.0f : (20.0f + 2.0f * hAnim)) * scale);
+    float thumbH = std::round(10.0f * scale);
+    dl->AddRectFilled(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f + 1.5f * scale),
+                      ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f + 1.5f * scale),
+                      IM_COL32(15, 23, 42, 34), thumbH * 0.5f);
     dl->AddRectFilled(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f),
                       ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f),
                       ImGui::GetColorU32(activeCol), thumbH * 0.5f);
     dl->AddRect(ImVec2(centerX - thumbW * 0.5f, thumbY - thumbH * 0.5f),
                 ImVec2(centerX + thumbW * 0.5f, thumbY + thumbH * 0.5f),
-                IM_COL32(255, 255, 255, 200), thumbH * 0.5f);
+                IM_COL32(255, 255, 255, 220), thumbH * 0.5f);
 
+    if (fontSmall) ImGui::PushFont(fontSmall);
     char valBuf[16];
     std::snprintf(valBuf, sizeof(valBuf), "%+.1f", *val);
     ImVec2 txtSz = ImGui::CalcTextSize(valBuf);
-    if (isColHighlighted) {
+    if (hAnim > 0.25f) {
         float padX = std::round(6.0f * scale);
-        float padY = std::round(2.5f * scale);
+        float padY = std::round(2.0f * scale);
         float bx = centerX - txtSz.x * 0.5f - padX;
         float by = badgeTop - padY;
         dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + txtSz.x + padX * 2.0f, by + txtSz.y + padY * 2.0f),
-                          ImGui::GetColorU32(activeCol), std::round(5.0f * scale));
-        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, badgeTop), IM_COL32(255, 255, 255, 255), valBuf);
+                          ImGui::GetColorU32(ImVec4(activeCol.x, activeCol.y, activeCol.z, hAnim)),
+                          std::round(6.0f * scale));
+        dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, badgeTop),
+                    ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, hAnim)), valBuf);
     } else {
         dl->AddText(ImVec2(centerX - txtSz.x * 0.5f, badgeTop),
                     ImGui::GetColorU32(th.textSecondary), valBuf);
@@ -683,20 +930,21 @@ bool drawPrecisionFader(const char* id, float* val, float minV, float maxV,
 
     ImVec2 lblSz = ImGui::CalcTextSize(bottomLabel);
     float lblX = centerX - lblSz.x * 0.5f;
-    float lblY = pos.y + trackBoxHeight + std::round(3.0f * scale);
+    float lblY = pos.y + trackBoxHeight + std::round(4.0f * scale);
     if (botHovered) {
         dl->AddRectFilled(ImVec2(lblX - std::round(5.0f * scale), lblY - 1.0f),
                           ImVec2(lblX + lblSz.x + std::round(5.0f * scale), lblY + lblSz.y + 1.0f),
-                          ImGui::GetColorU32(th.inputHover), std::round(4.0f * scale));
+                          ImGui::GetColorU32(th.inputHover), std::round(5.0f * scale));
     }
     dl->AddText(ImVec2(lblX, lblY),
                 ImGui::GetColorU32((isColHighlighted || selected) ? th.textPrimary : th.textSecondary), bottomLabel);
     if (selected && !isColHighlighted) {
-        float lineHalf = std::min(lblSz.x * 0.5f, std::round(12.0f * scale));
-        float lineY = lblY + lblSz.y + std::round(1.0f * scale);
+        float lineHalf = std::min(lblSz.x * 0.5f, std::round(11.0f * scale));
+        float lineY = lblY + lblSz.y + std::round(1.5f * scale);
         dl->AddLine(ImVec2(centerX - lineHalf, lineY), ImVec2(centerX + lineHalf, lineY),
-                    ImGui::GetColorU32(ImVec4(activeCol.x, activeCol.y, activeCol.z, 0.55f)), std::max(1.5f, std::round(1.5f * scale)));
+                    ImGui::GetColorU32(ImVec4(activeCol.x, activeCol.y, activeCol.z, 0.50f)), std::max(1.5f, std::round(1.5f * scale)));
     }
+    if (fontSmall) ImGui::PopFont();
 
     ImGui::EndGroup();
     return changed;
@@ -757,6 +1005,9 @@ void TrayApp::releaseUiResources() {
         ImGui::DestroyContext();
         imguiReady_ = false;
     }
+    fontRegular_ = nullptr;
+    fontBold_ = nullptr;
+    fontSmall_ = nullptr;
     cleanupDeviceD3D();
     // Hint DXGI/NVIDIA driver to flush deferred GPU objects cleanly
     resizeWidth_ = 0;
@@ -831,19 +1082,21 @@ void TrayApp::applyImGuiTheme() {
     ThemePalette th = getTheme(config_.darkTheme);
     ImGuiStyle& st = ImGui::GetStyle();
     st.WindowRounding = 0.0f;
-    st.ChildRounding = std::round(10.0f * uiScale_);
-    st.FrameRounding = std::round(7.0f * uiScale_);
-    st.PopupRounding = std::round(10.0f * uiScale_);
-    st.GrabRounding = std::round(6.0f * uiScale_);
+    st.ChildRounding = std::round(14.0f * uiScale_);
+    st.FrameRounding = std::round(8.0f * uiScale_);
+    st.PopupRounding = std::round(12.0f * uiScale_);
+    st.GrabRounding = std::round(7.0f * uiScale_);
     st.ScrollbarRounding = std::round(6.0f * uiScale_);
-    st.ScrollbarSize = std::round(9.0f * uiScale_);
-    st.TabRounding = std::round(7.0f * uiScale_);
-    st.WindowPadding = ImVec2(std::round(12.0f * uiScale_), std::round(10.0f * uiScale_));
+    st.ScrollbarSize = std::round(8.0f * uiScale_);
+    st.TabRounding = std::round(8.0f * uiScale_);
+    st.WindowPadding = ImVec2(std::round(14.0f * uiScale_), std::round(12.0f * uiScale_));
     st.FramePadding = ImVec2(std::round(10.0f * uiScale_), std::round(5.0f * uiScale_));
-    st.ItemSpacing = ImVec2(std::round(8.0f * uiScale_), std::round(7.0f * uiScale_));
+    st.ItemSpacing = ImVec2(std::round(8.0f * uiScale_), std::round(8.0f * uiScale_));
     st.ButtonTextAlign = ImVec2(0.5f, 0.5f);
+    // Apple macOS surface hierarchy: NO heavy 1px cage borders around buttons/inputs/combos!
     st.ChildBorderSize = 1.0f;
-    st.FrameBorderSize = config_.darkTheme ? 0.0f : 1.0f;
+    st.FrameBorderSize = 0.0f;
+    st.PopupBorderSize = 1.0f;
     st.AntiAliasedLines = true;
     st.AntiAliasedFill = true;
 
@@ -859,10 +1112,10 @@ void TrayApp::applyImGuiTheme() {
     c[ImGuiCol_FrameBgActive]    = th.inputHover;
     c[ImGuiCol_Button]           = th.inputBg;
     c[ImGuiCol_ButtonHovered]    = th.inputHover;
-    c[ImGuiCol_ButtonActive]     = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.28f);
-    c[ImGuiCol_Header]           = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.16f);
-    c[ImGuiCol_HeaderHovered]    = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.26f);
-    c[ImGuiCol_HeaderActive]     = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.36f);
+    c[ImGuiCol_ButtonActive]     = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.22f);
+    c[ImGuiCol_Header]           = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.14f);
+    c[ImGuiCol_HeaderHovered]    = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.22f);
+    c[ImGuiCol_HeaderActive]     = ImVec4(th.accent.x, th.accent.y, th.accent.z, 0.32f);
     c[ImGuiCol_SliderGrab]       = th.accent;
     c[ImGuiCol_SliderGrabActive] = th.accentHover;
     c[ImGuiCol_CheckMark]        = th.accent;
@@ -873,7 +1126,7 @@ void TrayApp::applyImGuiTheme() {
     c[ImGuiCol_ScrollbarGrab]    = th.scrollGrab;
     c[ImGuiCol_ScrollbarGrabHovered] = th.accent;
     c[ImGuiCol_ScrollbarGrabActive]  = th.accentActive;
-    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, config_.darkTheme ? 0.62f : 0.32f);
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.04f, 0.06f, 0.10f, config_.darkTheme ? 0.62f : 0.28f);
 
     applyWindowTitlebarTheme();
 }
@@ -892,12 +1145,6 @@ bool TrayApp::ensureUiInitialized() {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
 
-    ImFontConfig fontCfg;
-    fontCfg.OversampleH = 2;
-    fontCfg.OversampleV = 2;
-    fontCfg.PixelSnapH = true;
-    fontCfg.GlyphOffset.y = -std::round(1.5f * uiScale_);
-
     static ImVector<ImWchar> fullUiRanges;
     if (fullUiRanges.empty()) {
         ImFontGlyphRangesBuilder builder;
@@ -907,23 +1154,36 @@ bool TrayApp::ensureUiInitialized() {
         builder.BuildRanges(&fullUiRanges);
     }
 
-    const float fontPx = std::round(15.0f * uiScale_);
-    const char* fontPaths[3] = {
-        "C:\\Windows\\Fonts\\msyh.ttc",
-        "C:\\Windows\\Fonts\\msyh.ttf",
-        "C:\\Windows\\Fonts\\simhei.ttf"
+    auto makeCfg = [&](float yOff) {
+        ImFontConfig cfg;
+        cfg.OversampleH = 2;
+        cfg.OversampleV = 1; // Halves CJK atlas RAM/VRAM & doubles open speed with identical crispness!
+        cfg.PixelSnapH = true;
+        cfg.GlyphOffset.y = -std::round(yOff * uiScale_);
+        return cfg;
     };
-    bool fontLoaded = false;
-    for (const char* fp : fontPaths) {
-        if (std::filesystem::exists(fp)) {
-            if (io.Fonts->AddFontFromFileTTF(fp, fontPx, &fontCfg, fullUiRanges.Data)) {
-                fontLoaded = true;
-                break;
-            }
-        }
-    }
-    if (!fontLoaded) io.Fonts->AddFontDefault();
 
+    const char* regPath = nullptr;
+    for (const char* fp : {"C:\\Windows\\Fonts\\msyh.ttc", "C:\\Windows\\Fonts\\msyh.ttf", "C:\\Windows\\Fonts\\simhei.ttf"}) {
+        if (std::filesystem::exists(fp)) { regPath = fp; break; }
+    }
+    const char* boldPath = std::filesystem::exists("C:\\Windows\\Fonts\\msyhbd.ttc") ? "C:\\Windows\\Fonts\\msyhbd.ttc" : regPath;
+
+    if (regPath) {
+        ImFontConfig regCfg = makeCfg(1.5f);
+        fontRegular_ = io.Fonts->AddFontFromFileTTF(regPath, std::round(14.5f * uiScale_), &regCfg, fullUiRanges.Data);
+
+        ImFontConfig boldCfg = makeCfg(1.5f);
+        fontBold_ = io.Fonts->AddFontFromFileTTF(boldPath, std::round(15.5f * uiScale_), &boldCfg, fullUiRanges.Data);
+
+        ImFontConfig smCfg = makeCfg(1.0f);
+        fontSmall_ = io.Fonts->AddFontFromFileTTF(regPath, std::round(12.5f * uiScale_), &smCfg, fullUiRanges.Data);
+    }
+    if (!fontRegular_) fontRegular_ = io.Fonts->AddFontDefault();
+    if (!fontBold_) fontBold_ = fontRegular_;
+    if (!fontSmall_) fontSmall_ = fontRegular_;
+
+    eqModeAnimPos_ = static_cast<float>(config_.eqMode);
     applyImGuiTheme();
 
     ImGui_ImplWin32_Init(hwnd_);
@@ -979,7 +1239,7 @@ bool TrayApp::init(bool startMinimized) {
     winH = std::min(winH, screenH - 60);
 
     hwnd_ = CreateWindowExW(
-        0, kWindowClassName, L"Klara v1.2.5",
+        0, kWindowClassName, L"Klara v1.3.0",
         WS_OVERLAPPEDWINDOW,
         (screenW - winW) / 2, (screenH - winH) / 2, winW, winH,
         nullptr, nullptr, hInstance_, this);
@@ -1114,13 +1374,29 @@ void TrayApp::renderFrame() {
     ImGui::PopStyleVar();
 
     const float fullW = ImGui::GetContentRegionAvail().x;
+    const float cardRad = std::round(14.0f * uiScale_);
+    ImDrawList* rootDl = ImGui::GetWindowDrawList();
+
+    // Soft Apple macOS elevation shadow beneath Top Header
+    {
+        ImVec2 hPos = ImGui::GetCursorScreenPos();
+        drawSoftCardShadow(rootDl, hPos, ImVec2(hPos.x + fullW, hPos.y + S(48)), cardRad, config_.darkTheme, uiScale_);
+    }
     drawTopHeader(fullW);
-    ImGui::Dummy(ImVec2(1, S(3)));
+    ImGui::Dummy(ImVec2(1, S(5)));
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float gap = S(12);
+    const float gap = S(14);
     const float leftW = std::floor((avail.x - gap) * 0.525f);
     const float rightW = avail.x - gap - leftW;
+
+    // Soft Apple macOS elevation shadows beneath Left & Right Panes
+    {
+        ImVec2 lPos = ImGui::GetCursorScreenPos();
+        drawSoftCardShadow(rootDl, lPos, ImVec2(lPos.x + leftW, lPos.y + avail.y), cardRad, config_.darkTheme, uiScale_);
+        drawSoftCardShadow(rootDl, ImVec2(lPos.x + leftW + gap, lPos.y),
+                           ImVec2(lPos.x + leftW + gap + rightW, lPos.y + avail.y), cardRad, config_.darkTheme, uiScale_);
+    }
 
     drawLeftEqPane(leftW, avail.y);
     ImGui::SameLine(0.0f, gap);
@@ -1184,17 +1460,22 @@ void TrayApp::drawTopHeader(float width) {
     const float rowScreenY = ImGui::GetCursorScreenPos().y;
     const float btnH = S(30);
 
-    // Standalone KlaraAPO Engine Status Button (clean left edge, no redundant circle icon!)
+    // Standalone KlaraAPO Engine Status: Calm Apple soft-tinted status pill when running; solid Apple Blue CTA if not installed
     {
         bool klaraOn = apoStatus_.anyEndpointInstalled;
         bool verified = apoStatus_.engineActiveInAudiodg;
-        ImVec4 bCol = verified ? th.accentGreen : (klaraOn ? th.accent : th.accentOrange);
-        ImVec4 hCol = verified ? th.accentGreenHover : (klaraOn ? th.accentHover : th.accentOrangeHover);
-        ImVec4 aCol = verified ? th.accentGreenActive : (klaraOn ? th.accentActive : th.accentOrangeActive);
-        const char* txt = verified ? L("● KlaraAPO 独立运行", "● KlaraAPO Active")
-                                   : (klaraOn ? L("● KlaraAPO 已就绪", "● KlaraAPO Ready")
-                                              : L("安装独立 KlaraAPO", "Install KlaraAPO"));
-        if (drawSolidButton(txt, ImVec2(S(154), btnH), bCol, hCol, aCol)) {
+        bool clicked = false;
+        if (verified) {
+            clicked = drawSoftStatusPill("##ApoPill", L("KlaraAPO 独立运行", "KlaraAPO Active"),
+                                         ImVec2(S(154), btnH), th.accentGreen, config_.darkTheme, uiScale_, true);
+        } else if (klaraOn) {
+            clicked = drawSoftStatusPill("##ApoPill", L("KlaraAPO 已就绪", "KlaraAPO Ready"),
+                                         ImVec2(S(154), btnH), th.accent, config_.darkTheme, uiScale_, true);
+        } else {
+            clicked = drawSolidButton(L("安装独立 KlaraAPO", "Install KlaraAPO"),
+                                      ImVec2(S(154), btnH), th.accent, th.accentHover, th.accentActive);
+        }
+        if (clicked) {
             refreshApoStatus();
             openApoModal_ = true;
         }
@@ -1222,7 +1503,7 @@ void TrayApp::drawTopHeader(float width) {
     char gameBtnLbl[48];
     std::snprintf(gameBtnLbl, sizeof(gameBtnLbl), L("游戏自动切换 (%d)", "Auto Games (%d)"),
                   static_cast<int>(config_.gameProcesses.size()));
-    const float wGame = S(130), wTheme = S(78), wLang = S(74), wAuto = S(62), wTray = S(78);
+    const float wGame = S(130), wTheme = S(78), wLang = S(74), wAuto = S(64), wTray = S(78);
     const float totalRight = wGame + wTheme + wLang + wAuto + wTray + S(24);
     float rightX = width - totalRight - S(14);
     if (rightX > ImGui::GetCursorPosX() + S(10)) {
@@ -1248,7 +1529,8 @@ void TrayApp::drawTopHeader(float width) {
         ImGui::SameLine(0.0f, S(6));
         ImGui::SetCursorPosY(rowStartY);
         bool autoClicked = autoRunEnabled_
-            ? drawSolidButton(L("● 自启", "● Auto"), ImVec2(wAuto, btnH), th.accentGreen, th.accentGreenHover, th.accentGreenActive)
+            ? drawSoftStatusPill("##AutoRunPill", L("自启", "Auto"), ImVec2(wAuto, btnH),
+                                 th.accentGreen, config_.darkTheme, uiScale_, true)
             : ImGui::Button(L("自启", "Auto"), ImVec2(wAuto, btnH));
         if (autoClicked) {
             autoRunEnabled_ = !autoRunEnabled_;
@@ -1287,12 +1569,14 @@ void TrayApp::drawLeftEqPane(float width, float height) {
     const float innerW = ImGui::GetContentRegionAvail().x;
     const float paneOriginY = ImGui::GetCursorPosY();
 
-    // 1. Section Header + Live Peak Gain & One-Click Anti-Clip Badge
+    // 1. Section Header (Bold Apple typography) + Live Peak Gain & One-Click Anti-Clip Badge
     const float headerRowY = ImGui::GetCursorPosY();
     const float peakDb = isEqBypassed_ ? 0.0f : editorEq_.peakGainDb();
     const bool isClipping = (!isEqBypassed_ && peakDb > 0.05f);
 
-    ImGui::TextColored(th.textPrimary, "%s", L("耳机 EQ 图形调音台", "Headphone Parametric EQ Studio"));
+    if (fontBold_) ImGui::PushFont(fontBold_);
+    ImGui::TextColored(th.textPrimary, "%s", L("耳机 EQ 调音台", "Headphone EQ Studio"));
+    if (fontBold_) ImGui::PopFont();
     if (editorDirty_) {
         ImGui::SameLine(0.0f, S(8));
         ImGui::TextColored(th.accentOrange, "%s", L("● 实时试听中", "● Live Preview"));
@@ -1301,10 +1585,11 @@ void TrayApp::drawLeftEqPane(float width, float height) {
         ImGui::TextColored(th.accentDanger, "%s", ConfigStore::wideToUtf8(lastErrorText_).c_str());
     }
 
-    // Right-aligned Peak Gain readout (matching Equalizer APO Analysis Panel) + Auto Anti-Clip pill
+    // Right-aligned Peak Gain readout + Auto Anti-Clip pill
     {
         char peakBuf[48];
-        std::snprintf(peakBuf, sizeof(peakBuf), L("峰值增益: %+.1f dB", "Peak gain: %+.1f dB"), peakDb);
+        std::snprintf(peakBuf, sizeof(peakBuf), L("峰值增益 %+.1f dB", "Peak %+.1f dB"), peakDb);
+        if (fontSmall_) ImGui::PushFont(fontSmall_);
         const float peakTxtW = ImGui::CalcTextSize(peakBuf).x;
         const float fixBtnW = isClipping ? S(64) : 0.0f;
         const float fixGap = isClipping ? S(6) : 0.0f;
@@ -1312,12 +1597,12 @@ void TrayApp::drawLeftEqPane(float width, float height) {
         const float startX = rightEdgeX - peakTxtW - fixGap - fixBtnW;
         if (startX > ImGui::GetCursorPosX() + S(8)) {
             ImGui::SameLine();
-            ImGui::SetCursorPos(ImVec2(startX, headerRowY));
+            ImGui::SetCursorPos(ImVec2(startX, headerRowY + S(2)));
             ImGui::TextColored(isClipping ? th.accentDanger : (isEqBypassed_ ? th.textSecondary : th.accentGreen),
                                "%s", peakBuf);
             if (isClipping) {
                 ImGui::SameLine(0.0f, fixGap);
-                ImGui::SetCursorPosY(headerRowY - S(2));
+                ImGui::SetCursorPosY(headerRowY - S(1));
                 if (drawSolidButton(L("一键防爆", "Auto"), ImVec2(fixBtnW, S(21)),
                                     th.accentDanger, th.accentDangerHover, th.accentDangerActive)) {
                     editorEq_.preampDb = std::clamp(std::floor((editorEq_.preampDb - peakDb - 0.1f) * 10.0f) / 10.0f, -15.0f, 15.0f);
@@ -1330,43 +1615,32 @@ void TrayApp::drawLeftEqPane(float width, float height) {
                 }
             }
         }
+        if (fontSmall_) ImGui::PopFont();
     }
 
-    // 2. 4 Mode Segmented Pills ("EQ Off" FIRST!)
+    // 2. macOS Sonoma Animated Segmented Control ("EQ Off" FIRST!)
     const char* modeLabels[4] = {
         L("关闭 EQ (原声)", "EQ Off (Raw)"),
         L("自动检测游戏",   "Auto Game"),
         L("强制一般 EQ",    "Normal EQ"),
         L("强制游戏 EQ",    "Game EQ")
     };
-    const float modeGap = S(6);
-    const float pillW = std::floor((innerW - modeGap * 3.0f) * 0.25f);
-    const float pillH = S(32);
-    for (int m = 0; m < 4; ++m) {
-        if (m > 0) ImGui::SameLine(0.0f, modeGap);
-        float thisPillW = (m == 3) ? (innerW - pillW * 3.0f - modeGap * 3.0f) : pillW;
-        bool active = (static_cast<int>(config_.eqMode) == m);
-        bool clicked = false;
-        if (active) {
-            ImVec4 bCol = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentOrange : th.accent);
-            ImVec4 hCol = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentOrangeHover : th.accentHover);
-            ImVec4 aCol = (m == 0) ? th.textSecondary : ((m == 3 || (m == 1 && isGameModeActive_)) ? th.accentOrangeActive : th.accentActive);
-            clicked = drawSolidButton(modeLabels[m], ImVec2(thisPillW, pillH), bCol, hCol, aCol);
-        } else {
-            clicked = ImGui::Button(modeLabels[m], ImVec2(thisPillW, pillH));
-        }
-        if (clicked) {
-            config_.eqMode = static_cast<EqSwitchMode>(m);
-            saveConfig();
-            evaluateEqState(true);
-            if (m == 1) {
-                const std::wstring& activeFile = isGameModeActive_ ? config_.gameEqFile : config_.normalEqFile;
-                if (!activeFile.empty()) loadProfileIntoEditor(activeFile);
-            } else if (m == 2 && !config_.normalEqFile.empty()) {
-                loadProfileIntoEditor(config_.normalEqFile);
-            } else if (m == 3 && !config_.gameEqFile.empty()) {
-                loadProfileIntoEditor(config_.gameEqFile);
-            }
+    const int curModeIdx = static_cast<int>(config_.eqMode);
+    ImVec4 segActiveCol = (curModeIdx == 0) ? th.textSecondary
+                                            : ((curModeIdx == 3 || (curModeIdx == 1 && isGameModeActive_)) ? th.accentOrange : th.accent);
+    int segClicked = drawSegmentedControl("##EqModeSeg", modeLabels, 4, curModeIdx, eqModeAnimPos_,
+                                          innerW, S(34), th, config_.darkTheme, uiScale_, segActiveCol);
+    if (segClicked >= 0) {
+        config_.eqMode = static_cast<EqSwitchMode>(segClicked);
+        saveConfig();
+        evaluateEqState(true);
+        if (segClicked == 1) {
+            const std::wstring& activeFile = isGameModeActive_ ? config_.gameEqFile : config_.normalEqFile;
+            if (!activeFile.empty()) loadProfileIntoEditor(activeFile);
+        } else if (segClicked == 2 && !config_.normalEqFile.empty()) {
+            loadProfileIntoEditor(config_.normalEqFile);
+        } else if (segClicked == 3 && !config_.gameEqFile.empty()) {
+            loadProfileIntoEditor(config_.gameEqFile);
         }
     }
 
@@ -1475,13 +1749,15 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             return plotY0 + t * plotH;
         };
 
+        if (fontSmall_) ImGui::PushFont(fontSmall_);
+
         const struct { const char* name; float hz; } zones[6] = {
             {"SUB", 34.0f}, {"BASS", 92.0f}, {"LOW MIDS", 260.0f},
             {"MID", 900.0f}, {"UPPER MIDS", 3200.0f}, {"HIGHS", 11000.0f}
         };
         for (const auto& z : zones) {
             ImVec2 sz = ImGui::CalcTextSize(z.name);
-            dl->AddText(ImVec2(std::floor(freqToX(z.hz) - sz.x * 0.5f), std::floor(gPos.y + S(3))),
+            dl->AddText(ImVec2(std::floor(freqToX(z.hz) - sz.x * 0.5f), std::floor(gPos.y + S(4))),
                         ImGui::GetColorU32(th.textSecondary), z.name);
         }
 
@@ -1502,7 +1778,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             std::string lbl = "20";
             ImVec2 sz = ImGui::CalcTextSize(lbl.c_str());
             float tx = std::floor(plotX0 - sz.x * 0.5f);
-            dl->AddText(ImVec2(tx, std::floor(plotY1 + S(3))), ImGui::GetColorU32(th.textSecondary), lbl.c_str());
+            dl->AddText(ImVec2(tx, std::floor(plotY1 + S(4))), ImGui::GetColorU32(th.textSecondary), lbl.c_str());
             lastLblRight = tx + sz.x + S(6);
         }
         for (float f : bandTicks) {
@@ -1512,7 +1788,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             ImVec2 sz = ImGui::CalcTextSize(lbl.c_str());
             float tx = std::floor(std::clamp(x - sz.x * 0.5f, gPos.x + 2.0f, gPos.x + gSize.x - sz.x - 2.0f));
             if (tx >= lastLblRight) {
-                dl->AddText(ImVec2(tx, std::floor(plotY1 + S(3))), ImGui::GetColorU32(th.textPrimary), lbl.c_str());
+                dl->AddText(ImVec2(tx, std::floor(plotY1 + S(4))), ImGui::GetColorU32(th.textPrimary), lbl.c_str());
                 lastLblRight = tx + sz.x + S(6);
             }
         }
@@ -1521,7 +1797,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             ImVec2 sz = ImGui::CalcTextSize(lbl.c_str());
             float tx = std::floor(std::min(plotX1 - sz.x * 0.5f, gPos.x + gSize.x - sz.x - S(4)));
             if (tx >= lastLblRight) {
-                dl->AddText(ImVec2(tx, std::floor(plotY1 + S(3))), ImGui::GetColorU32(th.textSecondary), lbl.c_str());
+                dl->AddText(ImVec2(tx, std::floor(plotY1 + S(4))), ImGui::GetColorU32(th.textSecondary), lbl.c_str());
             }
         }
 
@@ -1538,19 +1814,21 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             dl->AddText(ImVec2(std::floor(plotX0 - sz.x - S(7)), std::floor(y - sz.y * 0.5f)),
                         ImGui::GetColorU32(th.textSecondary), dbLbl);
         }
+        if (fontSmall_) ImGui::PopFont();
 
-        // Plan A Curve: centered cleanly around 0 dB (excludes Preamp offset), while highlighting
-        // any peak segment where (curveDb + preampDb > 0 dB) in vivid RED!
+        // Plan A Curve + Apple Audio/Stocks Per-Vertex Vertical Gradient Fade (ZERO vertical stripes!)
         constexpr int kCurvePts = 220;
         ImVec2 curvePts[kCurvePts];
         float actualOutDb[kCurvePts];
         const float zeroY = dbToY(0.0f);
         ImVec4 curveCol = isEqBypassed_ ? th.textSecondary : (isGameModeActive_ ? th.accentOrange : th.accent);
         ImU32 curveColU32 = ImGui::GetColorU32(curveCol);
-        ImU32 fillCol = ImGui::GetColorU32(ImVec4(curveCol.x, curveCol.y, curveCol.z, config_.darkTheme ? 0.24f : 0.17f));
+        ImU32 fillTopCol = ImGui::GetColorU32(ImVec4(curveCol.x, curveCol.y, curveCol.z, config_.darkTheme ? 0.34f : 0.24f));
+        ImU32 fillBotCol = ImGui::GetColorU32(ImVec4(curveCol.x, curveCol.y, curveCol.z, 0.0f));
         ImU32 clipLineCol = ImGui::GetColorU32(th.accentDanger);
-        ImU32 clipFillCol = ImGui::GetColorU32(ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z,
-                                                      config_.darkTheme ? 0.34f : 0.26f));
+        ImU32 clipTopCol = ImGui::GetColorU32(ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z,
+                                                     config_.darkTheme ? 0.42f : 0.32f));
+        ImU32 clipBotCol = ImGui::GetColorU32(ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z, 0.0f));
 
         for (int i = 0; i < kCurvePts; ++i) {
             float t = static_cast<float>(i) / static_cast<float>(kCurvePts - 1);
@@ -1560,26 +1838,23 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             curvePts[i] = ImVec2(plotX0 + t * plotW, dbToY(rawDb));
         }
 
-        // Glass-smooth translucent area fill (Red wherever actual output > 0 dB, Normal otherwise) — ZERO vertical pinstripes!
-        const ImDrawListFlags savedFlags = dl->Flags;
-        dl->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        // True hardware-interpolated vertical gradient fade from curve line down to 0% alpha at 0 dB!
         for (int i = 0; i + 1 < kCurvePts; ++i) {
             const float a0 = actualOutDb[i];
             const float a1 = actualOutDb[i + 1];
             const ImVec2 p0 = curvePts[i];
             const ImVec2 p1 = curvePts[i + 1];
             if (a0 <= 0.05f && a1 <= 0.05f) {
-                dl->AddQuadFilled(p0, p1, ImVec2(p1.x, zeroY), ImVec2(p0.x, zeroY), fillCol);
+                addVertGradientQuad(dl, p0, p1, zeroY, fillTopCol, fillBotCol);
             } else if (a0 > 0.05f && a1 > 0.05f) {
-                dl->AddQuadFilled(p0, p1, ImVec2(p1.x, zeroY), ImVec2(p0.x, zeroY), clipFillCol);
+                addVertGradientQuad(dl, p0, p1, zeroY, clipTopCol, clipBotCol);
             } else {
                 float frac = (a0 - 0.05f) / (a0 - a1);
                 ImVec2 pc(p0.x + (p1.x - p0.x) * frac, p0.y + (p1.y - p0.y) * frac);
-                dl->AddQuadFilled(p0, pc, ImVec2(pc.x, zeroY), ImVec2(p0.x, zeroY), (a0 > 0.05f) ? clipFillCol : fillCol);
-                dl->AddQuadFilled(pc, p1, ImVec2(p1.x, zeroY), ImVec2(pc.x, zeroY), (a1 > 0.05f) ? clipFillCol : fillCol);
+                addVertGradientQuad(dl, p0, pc, zeroY, (a0 > 0.05f) ? clipTopCol : fillTopCol, (a0 > 0.05f) ? clipBotCol : fillBotCol);
+                addVertGradientQuad(dl, pc, p1, zeroY, (a1 > 0.05f) ? clipTopCol : fillTopCol, (a1 > 0.05f) ? clipBotCol : fillBotCol);
             }
         }
-        dl->Flags = savedFlags;
 
         // Crisp 2.5px pure EQ curve (no dots!) — clipping peak caps glow RED!
         for (int i = 0; i + 1 < kCurvePts; ++i) {
@@ -1603,7 +1878,8 @@ void TrayApp::drawLeftEqPane(float width, float height) {
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
 
-    // 5. BOTTOM FADERS: 100% Equal-Width Aligned Realtek Fader Deck + Direct Click-to-Type dB & Hz!
+    // 5. BOTTOM FADERS: Recessed Ceramic Well + Apple Tactile Hover Faders + Direct Click-to-Type dB & Hz!
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, th.cardSubBg);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8), S(8)));
     ImGui::BeginChild("##EqFaderDeck", ImVec2(innerW, faderH), ImGuiChildFlags_Border,
                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -1622,7 +1898,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             FaderInlineClick ic = FaderInlineClick::None;
             ImVec2 topPos{}, botPos{};
             if (drawPrecisionFader("##PreampFdr", &editorEq_.preampDb, -15.0f, 15.0f,
-                                   L("总增益", "Preamp"), th.accent, selectedBandIdx_ == -1, true, false, th,
+                                   L("总增益", "Preamp"), th.accent, selectedBandIdx_ == -1, true, false, th, fontSmall_,
                                    colW, faderTrackH, uiScale_, &clicked, &ic, &topPos, &botPos)) {
                 selectedBandIdx_ = -1;
                 editorDirty_ = true; editorPreviewPending_ = true;
@@ -1650,7 +1926,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
             ImVec2 topPos{}, botPos{};
             if (drawPrecisionFader(fId.c_str(), &b.gainDb, -15.0f, 15.0f,
                                    lbl.c_str(), th.accentOrange,
-                                   selectedBandIdx_ == static_cast<int>(i), b.enabled, true, th,
+                                   selectedBandIdx_ == static_cast<int>(i), b.enabled, true, th, fontSmall_,
                                    colW, faderTrackH, uiScale_, &clicked, &ic, &topPos, &botPos)) {
                 selectedBandIdx_ = static_cast<int>(i);
                 editorDirty_ = true; editorPreviewPending_ = true;
@@ -1710,6 +1986,7 @@ void TrayApp::drawLeftEqPane(float width, float height) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 
     // 6. Simplified Precision Inspector Bar — ALL controls unified to exact FrameHeight & pixel-centered!
     ImGui::SetCursorPosY(height - S(12) - inspectorH);
@@ -1860,21 +2137,29 @@ void TrayApp::drawRightMicPane(float width, float height) {
     const float ctrlH = ImGui::GetFrameHeight();
     const float btnH = S(30);
 
-    // 1. Header + Start/Stop Mic Engine Button (pixel-centered title with red/green button!)
+    // 1. Header (Bold Apple typography) + Calm Running Status Pill (turns soft crimson on hover!) / Blue Start CTA
     {
         const float rY = ImGui::GetCursorPosY();
         const float rScrY = ImGui::GetCursorScreenPos().y;
-        drawCenteredRowText(L("麦克风处理引擎 (WASAPI 48 kHz)", "Microphone Engine (WASAPI 48 kHz)"),
-                            th.textPrimary, rScrY, btnH);
+        if (fontBold_) ImGui::PushFont(fontBold_);
+        drawCenteredRowText(L("麦克风处理引擎", "Microphone Studio"), th.textPrimary, rScrY, btnH);
+        if (fontBold_) ImGui::PopFont();
+        ImGui::SameLine(0.0f, S(8));
+        ImGui::SetCursorPosY(rY);
+        if (fontSmall_) ImGui::PushFont(fontSmall_);
+        drawCenteredRowText("WASAPI 48 kHz", th.textSecondary, rScrY, btnH);
+        if (fontSmall_) ImGui::PopFont();
+
         ImGui::SameLine();
         bool running = router_.isRunning();
-        const float startBtnW = S(114);
+        const float startBtnW = S(118);
         ImGui::SetCursorPos(ImVec2(width - startBtnW - S(14), rY));
-        if (drawSolidButton(running ? L("停止引擎", "Stop Mic") : L("启动引擎", "Start Mic"),
-                            ImVec2(startBtnW, btnH),
-                            running ? th.accentDanger : th.accentGreen,
-                            running ? th.accentDangerHover : th.accentGreenHover,
-                            running ? th.accentDangerActive : th.accentGreenActive)) {
+        bool toggleClicked = running
+            ? drawSoftStatusPill("##MicRunPill", L("运行中 · 停止", "Active · Stop"), ImVec2(startBtnW, btnH),
+                                 th.accentGreen, config_.darkTheme, uiScale_, true, &th.accentDanger)
+            : drawSolidButton(L("启动引擎", "Start Mic"), ImVec2(startBtnW, btnH),
+                              th.accent, th.accentHover, th.accentActive);
+        if (toggleClicked) {
             toggleMicEngine(!running);
         }
     }
@@ -2054,8 +2339,10 @@ void TrayApp::drawRightMicPane(float width, float height) {
                           vadPct, stateStr);
         }
     }
+    if (fontSmall_) ImGui::PushFont(fontSmall_);
     dl->AddText(ImVec2(ledX0, mp.y + S(19)),
                 ImGui::GetColorU32(running && gateIsOpen ? th.accentGreen : th.textSecondary), statusBuf);
+    if (fontSmall_) ImGui::PopFont();
     ImGui::Dummy(ImVec2(innerW, meterH));
 
     ImGui::Dummy(ImVec2(1, S(2)));
@@ -2113,8 +2400,8 @@ void TrayApp::drawRightMicPane(float width, float height) {
         }
         ImGui::SameLine(0.0f, S(8));
         ImGui::SetCursorPosY(rY);
-        if (drawSolidButton(L("两步校准向导", "Calibrate"), ImVec2(calBtnW, ctrlH),
-                            th.accent, th.accentHover, th.accentActive)) {
+        if (drawSoftStatusPill("##CalibBtn", L("两步校准向导", "Calibrate"), ImVec2(calBtnW, ctrlH),
+                               th.accent, config_.darkTheme, uiScale_, false)) {
             if (!router_.isRunning()) {
                 std::wstring err;
                 if (router_.start(config_.captureDeviceId, L"", false, L"", config_.inputChannelMode, en, err)) {
@@ -2137,29 +2424,30 @@ void TrayApp::drawRightMicPane(float width, float height) {
         }
     }
 
-    // 2x2 Grid of Clean Sliders
+    // 2x2 Grid of Apple Control Center Capsule Sliders (Left label + Right crisp value, ZERO overlap!)
     const float halfSlW = std::floor((innerW - S(10)) * 0.5f);
+    const float rightSlW = innerW - halfSlW - S(10);
     int aiPct = static_cast<int>(std::round(config_.aiDenoiseStrength * 100.0f));
-    ImGui::SetNextItemWidth(halfSlW);
-    if (ImGui::SliderInt("##SlAi", &aiPct, 0, 100, L("AI 降噪 %d%%", "AI Denoise %d%%"))) {
+    if (drawAppleCapsuleSlider("##SlAi", &aiPct, 0, 100, L("AI 降噪", "AI Denoise"), "%d%%",
+                               th.accent, halfSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.aiDenoiseStrength = aiPct / 100.0f; pushDspParams(); saveConfig();
     }
     ImGui::SameLine(0.0f, S(10));
     int vadPct = static_cast<int>(std::round(config_.vadGateThreshold * 100.0f));
-    ImGui::SetNextItemWidth(innerW - halfSlW - S(10));
-    if (ImGui::SliderInt("##SlVad", &vadPct, 0, 95, L("键盘过滤 %d%%", "Key Gate %d%%"))) {
+    if (drawAppleCapsuleSlider("##SlVad", &vadPct, 0, 95, L("键盘过滤", "Key Gate"), "%d%%",
+                               th.accent, rightSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.vadGateThreshold = vadPct / 100.0f; pushDspParams(); saveConfig();
     }
 
     int gainDb = static_cast<int>(std::round(config_.inputGainDb));
-    ImGui::SetNextItemWidth(halfSlW);
-    if (ImGui::SliderInt("##SlGain", &gainDb, -12, 24, L("输入增益 %+d dB", "Input Gain %+d dB"))) {
+    if (drawAppleCapsuleSlider("##SlGain", &gainDb, -12, 24, L("输入增益", "Input Gain"), "%+d dB",
+                               th.accent, halfSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.inputGainDb = static_cast<float>(gainDb); pushDspParams(); saveConfig();
     }
     ImGui::SameLine(0.0f, S(10));
     int drPct = static_cast<int>(std::round(config_.dereverbAmount * 100.0f));
-    ImGui::SetNextItemWidth(innerW - halfSlW - S(10));
-    if (ImGui::SliderInt("##SlDr", &drPct, 0, 100, L("房间去回声 %d%%", "De-Reverb %d%%"))) {
+    if (drawAppleCapsuleSlider("##SlDr", &drPct, 0, 100, L("房间去回声", "De-Reverb"), "%d%%",
+                               th.accent, rightSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.dereverbAmount = drPct / 100.0f; pushDspParams(); saveConfig();
     }
 
@@ -2234,42 +2522,47 @@ void TrayApp::drawRightMicPane(float width, float height) {
     dl->AddLine(ImVec2(padPos.x + S(10), cy2), ImVec2(padPos.x + padW - S(10), cy2), ImGui::GetColorU32(th.graphGrid), 1.0f);
     dl->AddLine(ImVec2(cx, padPos.y + S(20)), ImVec2(cx, padPos.y + padH - S(20)), ImGui::GetColorU32(th.graphGrid), 1.0f);
 
+    if (fontSmall_) ImGui::PushFont(fontSmall_);
     const char* topLbl = L("空间环绕 FX", "Space FX");
-    dl->AddText(ImVec2(cx - ImGui::CalcTextSize(topLbl).x * 0.5f, padPos.y + S(3)), ImGui::GetColorU32(th.textSecondary), topLbl);
-    dl->AddText(ImVec2(padPos.x + S(6), padPos.y + padH - S(17)), ImGui::GetColorU32(th.textSecondary), L("浑厚 Lo", "Warm"));
+    dl->AddText(ImVec2(cx - ImGui::CalcTextSize(topLbl).x * 0.5f, padPos.y + S(4)), ImGui::GetColorU32(th.textSecondary), topLbl);
+    dl->AddText(ImVec2(padPos.x + S(7), padPos.y + padH - S(17)), ImGui::GetColorU32(th.textSecondary), L("浑厚 Lo", "Warm"));
     const char* hiLbl = L("清亮 Hi", "Bright");
-    dl->AddText(ImVec2(padPos.x + padW - ImGui::CalcTextSize(hiLbl).x - S(6), padPos.y + padH - S(17)),
+    dl->AddText(ImVec2(padPos.x + padW - ImGui::CalcTextSize(hiLbl).x - S(7), padPos.y + padH - S(17)),
                 ImGui::GetColorU32(th.textSecondary), hiLbl);
+    if (fontSmall_) ImGui::PopFont();
 
     float dotX = padPos.x + (config_.colorX + 1.0f) * 0.5f * (padW - S(22)) + S(11);
     float dotY = padPos.y + (1.0f - (config_.colorY + 1.0f) * 0.5f) * (padH - S(26)) + S(13);
     ImVec4 dotCol = config_.voiceFxEnabled ? th.accentOrange : th.textSecondary;
-    dl->AddCircleFilled(ImVec2(dotX, dotY), S(10.5f), ImGui::GetColorU32(ImVec4(dotCol.x, dotCol.y, dotCol.z, 0.25f)), 24);
-    dl->AddCircleFilled(ImVec2(dotX, dotY), S(5.8f), ImGui::GetColorU32(dotCol), 20);
-    dl->AddCircle(ImVec2(dotX, dotY), S(5.8f), IM_COL32(255, 255, 255, 230), 20, 1.5f);
+    dl->AddCircleFilled(ImVec2(dotX, dotY), S(12.0f), ImGui::GetColorU32(ImVec4(dotCol.x, dotCol.y, dotCol.z, 0.16f)), 24);
+    dl->AddCircleFilled(ImVec2(dotX, dotY + 1.2f * uiScale_), S(6.0f), IM_COL32(15, 23, 42, 36), 20);
+    dl->AddCircleFilled(ImVec2(dotX, dotY), S(6.0f), ImGui::GetColorU32(dotCol), 20);
+    dl->AddCircle(ImVec2(dotX, dotY), S(6.0f), IM_COL32(255, 255, 255, 240), 20, 1.6f);
 
     ImGui::SameLine(0.0f, S(12));
     ImGui::BeginGroup();
     const float slW = std::max(S(140), innerW - padW - S(12));
     int wPct = static_cast<int>(std::round(config_.warmthAmount * 100.0f));
-    ImGui::SetNextItemWidth(slW);
-    if (ImGui::SliderInt("##SlWarm", &wPct, 0, 100, L("磁性暖声 %d%%", "Warmth %d%%"))) {
+    if (drawAppleCapsuleSlider("##SlWarm", &wPct, 0, 100, L("磁性暖声", "Warmth"), "%d%%",
+                               th.accent, slW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.warmthAmount = wPct / 100.0f; pushDspParams(); saveConfig();
     }
     int dPct = static_cast<int>(std::round(config_.deEsserAmount * 100.0f));
-    ImGui::SetNextItemWidth(slW);
-    if (ImGui::SliderInt("##SlDeEss", &dPct, 0, 100, L("齿音消除 %d%%", "De-Esser %d%%"))) {
+    if (drawAppleCapsuleSlider("##SlDeEss", &dPct, 0, 100, L("齿音消除", "De-Esser"), "%d%%",
+                               th.accent, slW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.deEsserAmount = dPct / 100.0f; pushDspParams(); saveConfig();
     }
     int cPct = static_cast<int>(std::round(config_.compAmount * 100.0f));
-    ImGui::SetNextItemWidth(slW);
-    if (ImGui::SliderInt("##SlComp", &cPct, 0, 100, L("人声压缩 %d%%", "Compressor %d%%"))) {
+    if (drawAppleCapsuleSlider("##SlComp", &cPct, 0, 100, L("人声压缩", "Compressor"), "%d%%",
+                               th.accent, slW, ctrlH, th, config_.darkTheme, uiScale_)) {
         config_.compAmount = cPct / 100.0f; pushDspParams(); saveConfig();
     }
     char coordBuf[64];
-    std::snprintf(coordBuf, sizeof(coordBuf), L("音色 X: %+.2f  |  空间混响 Y: %+.2f", "Tone X: %+.2f  |  Space Y: %+.2f"),
+    std::snprintf(coordBuf, sizeof(coordBuf), L("音色 X: %+.2f  ·  空间混响 Y: %+.2f", "Tone X: %+.2f  ·  Space Y: %+.2f"),
                   config_.colorX, config_.colorY);
+    if (fontSmall_) ImGui::PushFont(fontSmall_);
     ImGui::TextColored(th.textSecondary, "%s", coordBuf);
+    if (fontSmall_) ImGui::PopFont();
     ImGui::EndGroup();
 
     // 6. Fun Voice FX Bar — locked onto the EXACT same bottom pixel Y & inner centering as Left Pane's F1 bar!
@@ -2299,8 +2592,9 @@ void TrayApp::drawRightMicPane(float width, float height) {
         ImGui::SameLine(0.0f, S(8));
         ImGui::SetCursorPosY(rowY);
         int funAmt = static_cast<int>(std::round(config_.funVoiceAmount * 100.0f));
-        ImGui::SetNextItemWidth(std::max(S(80), ImGui::GetContentRegionAvail().x));
-        if (ImGui::SliderInt("##SlFunAmt", &funAmt, 0, 100, L("程度 %d%%", "Intensity %d%%"))) {
+        float funSlW = std::max(S(80), ImGui::GetContentRegionAvail().x);
+        if (drawAppleCapsuleSlider("##SlFunAmt", &funAmt, 0, 100, L("程度", "Intensity"), "%d%%",
+                                   th.accentOrange, funSlW, ctrlH, th, config_.darkTheme, uiScale_)) {
             config_.funVoiceAmount = funAmt / 100.0f; pushDspParams(); saveConfig();
         }
     }
@@ -2352,8 +2646,10 @@ void TrayApp::drawApoEngineModal() {
     if (ImGui::BeginPopupModal("##KlaraApoModal", nullptr,
                                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar |
                                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        ImGui::TextColored(th.textPrimary, "%s", L("KlaraAPO 独立音频引擎管理（完全脱离 Equalizer APO）",
-                                                   "KlaraAPO Standalone Engine Manager (Zero Equalizer APO Dependency)"));
+        if (fontBold_) ImGui::PushFont(fontBold_);
+        ImGui::TextColored(th.textPrimary, "%s", L("KlaraAPO 独立音频引擎管理",
+                                                   "KlaraAPO Standalone Audio Engine"));
+        if (fontBold_) ImGui::PopFont();
         ImGui::Separator();
         ImGui::Dummy(ImVec2(1, S(4)));
 
@@ -2491,8 +2787,10 @@ void TrayApp::drawGameManagerModal() {
     if (ImGui::BeginPopupModal("##GameAutoModal", nullptr,
                                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar |
                                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        ImGui::TextColored(th.textPrimary, "%s", L("游戏自动切换 EQ 配置（模式 A · 反作弊安全）",
-                                                   "Auto Game EQ Switching (Mode A · Anti-Cheat Safe)"));
+        if (fontBold_) ImGui::PushFont(fontBold_);
+        ImGui::TextColored(th.textPrimary, "%s", L("游戏自动切换 EQ 配置",
+                                                   "Auto Game EQ Switching"));
+        if (fontBold_) ImGui::PopFont();
         ImGui::Separator();
         ImGui::Dummy(ImVec2(1, S(4)));
 
@@ -2819,7 +3117,9 @@ void TrayApp::drawWindowPickerModal() {
     if (ImGui::BeginPopupModal("##WindowPicker", nullptr,
                                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar |
                                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        ImGui::TextColored(th.textPrimary, "%s", L("从当前运行中窗口一键添加游戏 (.exe)", "Add Game from Running Windows (.exe)"));
+        if (fontBold_) ImGui::PushFont(fontBold_);
+        ImGui::TextColored(th.textPrimary, "%s", L("从当前运行中窗口添加游戏", "Add Game from Running Windows"));
+        if (fontBold_) ImGui::PopFont();
         ImGui::Separator();
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##PickFilter", L("输入关键字过滤窗口或进程名...", "Filter windows or process names..."),
@@ -2887,9 +3187,11 @@ void TrayApp::drawSaveAsEqModal() {
     if (ImGui::BeginPopupModal("##SaveAsEq", nullptr,
                                ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar |
                                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        if (fontBold_) ImGui::PushFont(fontBold_);
         ImGui::TextColored(th.textPrimary, "%s",
-            saveAsIsNew_ ? L("新建本地 EQ 配置文件 (.txt)", "Create New Local EQ Profile (.txt)")
+            saveAsIsNew_ ? L("新建本地 EQ 配置 (.txt)", "New Local EQ Profile (.txt)")
                          : L("另存 EQ 配置到 eq_profiles\\", "Save EQ Profile As"));
+        if (fontBold_) ImGui::PopFont();
         ImGui::Separator();
         ImGui::Dummy(ImVec2(1, S(6)));
         ImGui::SetNextItemWidth(-1.0f);
