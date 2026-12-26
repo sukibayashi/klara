@@ -4,9 +4,15 @@
 #include "wasapi_router.h"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace audiohub {
+
+struct DeviceEqBinding {
+    std::wstring normalEq;
+    std::wstring gameEq;
+};
 
 enum class AppLang : int {
     ZhCN = 0,
@@ -28,6 +34,7 @@ struct AppConfig {
     std::wstring eapoConfigDir = L"C:\\Program Files\\EqualizerAPO\\config";
     std::wstring normalEqFile = L"Klara_normal.txt";
     std::wstring gameEqFile = L"Klara_game.txt";
+    std::unordered_map<std::wstring, DeviceEqBinding> deviceEqBindings; // keyed by lowercase playback endpoint GUID
     EqSwitchMode eqMode = EqSwitchMode::Auto;
     std::vector<std::wstring> gameProcesses;
 

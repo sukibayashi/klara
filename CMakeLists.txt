@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Klara VERSION 1.4.3 LANGUAGES C CXX)
+project(Klara VERSION 1.4.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,6 +72,7 @@ add_executable(Klara WIN32
     src/wasapi_router.cpp
     src/updater.cpp
     src/autoeq_db.cpp
+    src/hearing_tuner.cpp
     src/tray_app.cpp
     src/app.manifest
 )

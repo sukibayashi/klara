@@ -4,6 +4,7 @@
 #include "autoeq_db.h"
 #include "eapo_manager.h"
 #include "eq_profile.h"
+#include "hearing_tuner.h"
 #include "klara_apo_installer.h"
 #include "process_monitor.h"
 #include "updater.h"
@@ -73,7 +74,8 @@ private:
     void drawAboutModal();
     void drawUpdateModal();
     void drawHeadphoneMatchModal();
-    void drawOnboardingOverlay();
+    void drawOnboardingBackdrop(void* rootDrawList);
+    void drawOnboardingCard();
 
     // Background async helpers (Update check/download + AutoEq 5000+ DB + Config export/import)
     std::string effectiveVersion() const { return versionOverride_.empty() ? AppUpdater::kCurrentVersion : versionOverride_; }
@@ -123,11 +125,15 @@ private:
     void sortEqBandsKeepSelection();
     void refreshClipboardEqAvailability();
     bool tryPasteEqFromClipboard(bool showErrorNotice);
-    void savePasteDraftCache();
-    void loadPasteDraftCacheIfAny();
-    void clearPasteDraftCache();
+    void saveEqDraftCache();
+    void loadEqDraftCacheIfAny();
+    void clearEqDraftCache();
+    void resetEditorToSavedFile();
+    void setHearingImeSuppressed(bool suppress);
     void refreshApoStatus();
     void runApoAction(bool isInstall, const std::wstring& targetGuid);
+    void syncActiveOutputDevice(bool loadSavedBinding);
+    void persistCurrentDeviceEqBinding();
 
     // Game icon texture cache (anti-cheat safe: WM_GETICON / SHGetFileInfoW / passive registry)
     ID3D11ShaderResourceView* getOrLoadGameIcon(const std::wstring& exeLower);
@@ -286,8 +292,26 @@ private:
     std::thread updateThread_;
     std::thread updateDlThread_;
 
-    // AutoEq 5,000+ Headphone Database modal state
+    // AutoEq 5,000+ Headphone Database + Hearing Tune dual-tab modal state
     bool openAutoEqModal_ = false;
+    int autoEqModalTab_ = 0; // 0 = AutoEq Library, 1 = Hearing Tune
+    float autoEqTabAnimPos_ = 0.0f;
+    HearingTuner hearingTuner_;
+    bool hearingBypassActive_ = false;
+    bool hearingResultReady_ = false;
+    EqProfile hearingResultEq_;
+    char hearingNameBuf_[96] = "My_Hearing";
+    bool hearingAlsoGenGame_ = true;
+    float hearingBarSpringPos_ = 0.0f;
+    float hearingBarSpringVel_ = 0.0f;
+    float hearingStepPulse_ = 0.0f;
+    int hearingLastBandIdx_ = 0;
+    std::string hearingStepHint_;
+    int hearingStepHintKind_ = 0; // 0=neutral, 1=down(blue), 2=up(orange), 3=locked(green)
+    int hearingPendingKeyAction_ = 0; // 1=Yes, 2=No, 3=Replay (captured directly from WM_KEYDOWN -> IME-proof!)
+    HIMC savedHearingHimc_ = nullptr;
+    bool hearingImeSuppressed_ = false;
+    std::wstring activeOutputGuid_;
     std::mutex autoEqMutex_;
     std::vector<AutoEqEntry> autoEqEntries_;
     std::wstring detectedPlaybackDevName_;

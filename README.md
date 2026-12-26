@@ -3,11 +3,11 @@
 > 让声音回归清澈，让调音归于纯粹。  
 > Pure clarity for your voice, effortless craft for your ears.
 
-![Version](https://img.shields.io/badge/version-v1.4.3-007aff)
+![Version](https://img.shields.io/badge/version-v1.4.4-007aff)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
 ![License](https://img.shields.io/badge/license-MIT-22c55e)
 
-> 设计 & 开发 / Designed & Built by **潘潘大熊猫** · [哔哩哔哩](https://space.bilibili.com/290636) · [GitHub](https://github.com/sukibayashi/klara)
+> 设计 & 开发：**潘潘大熊猫** · [哔哩哔哩](https://space.bilibili.com/290636) | Designed & Built by **panpanda318** · [GitHub](https://github.com/sukibayashi/klara)
 
 ---
 
@@ -16,7 +16,8 @@
 ### 1. 独立自研 KlaraAPO 耳机引擎 & 图形化 EQ 调音台
 - **完全独立运行**：内置自研原生 Windows APO 插件 `KlaraAPO.dll`（静态 CRT、64 位双精度级联双二阶滤波、无锁三缓冲热重载、6 ms 无爆音交叉淡入淡出），支持一键安装到指定输出设备并在卸载时 100% 无损还原原始配置。
 - **图形化参数 EQ 调音台**：结合对数频响曲线与竖向精密推子，支持点击居中键入 `dB / Hz / Q`、滚轮 `±0.1 dB` 微调、剪贴板粘贴 EQ 参数（持久化草稿）与本地 `eq_profiles\` `.txt` 预设管理。
-- **开源 AutoEq 耳机库自动匹配**：接入开源 5,000+ 耳机频响数据库，自动识别耳机或即时搜索一键导入日常 EQ，并自动衍生防削波游戏 EQ。
+- **开源 AutoEq 耳机库与「听感调音」**：耳机库双标签页同时集成开源 5,000+ AutoEq 型号一键匹配，以及内置纯音自适应测听（6 频段阶梯法 + ISO 226 等响基线 + 半增益平滑 + 自动防削波），测试完成后可自定义命名专属 `.txt` 并自动衍生游戏 EQ。
+- **多输出设备切换与独立 EQ 记忆**：左侧调音台可直接切换耳机 / 音箱输出并检测 KlaraAPO 挂载状态，每台播放设备各自独立记忆日常与游戏 EQ，切设备或插拔耳机自动无缝还原。
 - **游戏自动切换（只读进程枚举）**：支持从运行中窗口一键加入游戏，仅使用只读进程快照与系统前台事件监听，不注入、不读写目标进程内存；日常与游戏 EQ 独立锁死、互不干扰。
 
 ### 2. 麦克风实时 AI 降噪、房间去回声与人声美化
@@ -44,6 +45,10 @@
 
 ## 版本记录 / Changelog
 
+- **v1.4.4**：
+  - 新增「听感调音 (Hearing Tune)」纯音个性化测听：耳机库升级为「耳机库 | 听感调音」双标签页，内置 6 频段轻量 WASAPI 纯音自适应阶梯测听，自动旁路原 EQ 测出专属曲线，完成后支持自定义命名 `.txt` 并一键衍生配套游戏 EQ。
+  - 新增多输出设备切换与独立 EQ 记忆：左侧调音台顶部新增播放输出下拉栏（支持一键安装 KlaraAPO），为每台耳机 / 音箱独立记忆各自绑定的日常与游戏 EQ，切换设备自动无缝加载。
+  - 体验与视觉精修：彻底消除从托盘恢复窗口时的短暂闪烁；重构新手指引渲染层级（高亮清晰、无遮挡、智能识别已安装 KlaraAPO）；精调顶栏图标、标题与版本号水平基准线；锁定黄金比例窗口（移除最大化防排版拉伸）；修正 Q 值按钮高亮状态（显示 Q 值状态呈「隐藏 Q 值」柔蓝高亮）。
 - **v1.4.3**：
   - 全局 `Ctrl+Z` / `Ctrl+Y` 撤销重做贯通左右双栏（完整覆盖 EQ 频段、AI 降噪、两步校准、2D 声场与人声美化）。
   - 新增四步聚光灯交互式「新手指引」（首次运行自动引导 KlaraAPO 与虚拟声卡配置）及配置菜单底部「退出 Klara」直达入口。

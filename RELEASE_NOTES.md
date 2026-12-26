@@ -2,10 +2,10 @@
 
 让声音回归清澈，让调音归于纯粹。
 
-- **全局撤销与重做**：`Ctrl+Z` / `Ctrl+Y` 现已贯通左右双栏，无论是微调 EQ 频段、拖动 2D 声场还是完成两步校准，均可一键回退与恢复。
-- **交互式新手指引与快捷退出**：新增四步聚光灯式新手指引，帮助新用户快速完成 KlaraAPO 与虚拟声卡配置；配置菜单底部新增「退出 Klara」直达入口。
-- **繁简体完整字库支持**：全面升级简繁体字符集覆盖，窗口列表与更新说明彻底告别缺字问号。
-- **细节精修与校准修复**：修复两步校准第 2 步因按键状态残留导致的提前结束问题；支持点击空白取消频段选中并记忆 Q 值显隐状态；优化顶栏标题对齐、关于卡片与提示弹窗排版。
+- **新增「听感调音」纯音测听**：耳机库升级为「耳机库 | 听感调音」双标签页，内置 6 频段自适应纯音测听算法，自动旁路原 EQ 为你的双耳与耳机定制专属平滑曲线，测完后支持自定义命名 `.txt` 并同步生成配套游戏 EQ。
+- **多设备输出切换与独立 EQ 记忆**：左侧调音台新增播放设备快速切换与 KlaraAPO 挂载提示，每台耳机或音箱均独立记忆各自的日常与游戏 EQ，切换输出设备时自动无缝还原。
+- **新手指引重构与零闪烁唤醒**：彻底解决从托盘点开窗口时的短暂闪烁；重构四步聚光灯圆角遮罩与精简引导文案，卡片纯净高亮且自动识别已安装的 KlaraAPO。
+- **未保存 EQ 草稿缓存与界面精修**：未保存的 EQ 微调在关闭重开后自动保持草稿不丢失（不覆盖原 `.txt`），并浮现「重置 EQ」一键还原；移除最大化按钮保持黄金比例排版；顶栏图标、名称与版本号水平中线对齐；修正 Q 值开关高亮逻辑。
 
 ---
 
@@ -13,7 +13,7 @@
 
 Pure clarity for your voice, effortless craft for your ears.
 
-- **Global Undo & Redo**: `Ctrl+Z` / `Ctrl+Y` now spans the entire workspace—revert or reapply EQ tweaks, 2D soundstage adjustments, and calibration results effortlessly.
-- **Interactive Onboarding & Direct Exit**: Added a 4-step spotlight walkthrough for first-time KlaraAPO and virtual cable setup, plus a direct "Exit Klara" option in the menu.
-- **Full CJK Glyph Coverage**: Expanded font coverage for both Simplified and Traditional Chinese, eliminating missing characters in window pickers and release notes.
-- **Polish & Calibration Fix**: Fixed an issue where held key state could prematurely finish Step 2 of calibration; click outside to clear band selection, persist Q visibility across restarts, and refined header and dialog typography.
+- **New "Hearing Tune" Pure-Tone Calibration**: The Headphone modal now features dual tabs (Headphones | Hearing Tune) with a 6-band adaptive pure-tone test that temporarily bypasses EQ, crafts a smooth clipping-free personalized curve, and lets you save it under a custom `.txt` name with an optional Game EQ.
+- **Output Device Switcher & Per-Device EQ Memory**: Switch playback devices directly from the EQ studio with inline KlaraAPO install status; every headphone or speaker independently remembers its own Normal and Game EQ presets.
+- **Zero-Flicker Tray Restore & Refined Walkthrough**: Eliminated brief flicker when restoring from the system tray and rebuilt the 4-step spotlight overlay with seamless rounded cutouts and concise copy.
+- **Unsaved EQ Draft Cache & Visual Polish**: Unsaved EQ tweaks now persist cleanly across restarts without overwriting `.txt` files, paired with an inline "Reset EQ" button; removed maximize to preserve proportions, aligned the titlebar on one centerline, and refined the Q-value toggle highlight.

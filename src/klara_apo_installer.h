@@ -51,6 +51,9 @@ public:
 
     // Helper: extract "{xxxxxxxx-...}" GUID suffix from MMDevice ID "{0.0.0.00000000}.{xxxxxxxx-...}"
     static std::wstring extractEndpointGuid(const std::wstring& fullDeviceId);
+
+    // Switches Windows default playback device (eConsole / eMultimedia / eCommunications)
+    static bool setDefaultPlaybackEndpoint(const std::wstring& fullDeviceId);
 };
 
 } // namespace audiohub

@@ -90,6 +90,7 @@ bool ConfigStore::load(AppConfig& cfg) {
     bool hasOnboardingKey = false;
 
     cfg.gameProcesses.clear();
+    cfg.deviceEqBindings.clear();
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -106,6 +107,19 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "eapo_dir") cfg.eapoConfigDir = utf8ToWide(val);
             else if (key == "normal_eq") cfg.normalEqFile = utf8ToWide(val);
             else if (key == "game_eq") cfg.gameEqFile = utf8ToWide(val);
+            else if (key == "dev_eq") {
+                // Format: <guid_lower>|<normal.txt>|<game.txt>
+                size_t p1 = val.find('|');
+                size_t p2 = (p1 != std::string::npos) ? val.find('|', p1 + 1) : std::string::npos;
+                if (p1 != std::string::npos && p2 != std::string::npos) {
+                    std::wstring g = toLower(utf8ToWide(val.substr(0, p1)));
+                    std::wstring nEq = utf8ToWide(val.substr(p1 + 1, p2 - p1 - 1));
+                    std::wstring gEq = utf8ToWide(val.substr(p2 + 1));
+                    if (!g.empty() && !nEq.empty() && !gEq.empty()) {
+                        cfg.deviceEqBindings[g] = DeviceEqBinding{nEq, gEq};
+                    }
+                }
+            }
             else if (key == "eq_mode_v2") cfg.eqMode = static_cast<EqSwitchMode>(std::clamp(std::stoi(val), 0, 3));
             else if (key == "game") {
                 std::wstring g = toLower(utf8ToWide(val));
@@ -173,6 +187,10 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "eapo_dir=" << wideToUtf8(cfg.eapoConfigDir) << "\n";
     out << "normal_eq=" << wideToUtf8(cfg.normalEqFile) << "\n";
     out << "game_eq=" << wideToUtf8(cfg.gameEqFile) << "\n";
+    for (const auto& kv : cfg.deviceEqBindings) {
+        out << "dev_eq=" << wideToUtf8(kv.first) << "|" << wideToUtf8(kv.second.normalEq)
+            << "|" << wideToUtf8(kv.second.gameEq) << "\n";
+    }
     out << "eq_mode_v2=" << static_cast<int>(cfg.eqMode) << "\n";
     for (const auto& g : cfg.gameProcesses) {
         out << "game=" << wideToUtf8(g) << "\n";

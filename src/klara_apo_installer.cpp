@@ -1012,4 +1012,35 @@ bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGui
     return started;
 }
 
+namespace {
+// Standard Windows IPolicyConfig interface (Vista/Win7/Win10/Win11) for switching default audio playback endpoint
+struct DECLSPEC_UUID("f8679f50-850a-41cf-9c72-430f290290c8") IPolicyConfig : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetMixFormat(PCWSTR, WAVEFORMATEX**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetDeviceFormat(PCWSTR, INT, WAVEFORMATEX**) = 0;
+    virtual HRESULT STDMETHODCALLTYPE ResetDeviceFormat(PCWSTR) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetDeviceFormat(PCWSTR, WAVEFORMATEX*, WAVEFORMATEX*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetProcessingPeriod(PCWSTR, INT, PINT64, PINT64) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetProcessingPeriod(PCWSTR, PINT64) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetShareMode(PCWSTR, void*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetShareMode(PCWSTR, void*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetPropertyValue(PCWSTR, const PROPERTYKEY&, PROPVARIANT*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetPropertyValue(PCWSTR, const PROPERTYKEY&, PROPVARIANT*) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetDefaultEndpoint(PCWSTR wszDeviceId, ERole eRole) = 0;
+    virtual HRESULT STDMETHODCALLTYPE SetEndpointVisibility(PCWSTR, INT) = 0;
+};
+} // namespace
+
+bool KlaraApoInstaller::setDefaultPlaybackEndpoint(const std::wstring& fullDeviceId) {
+    if (fullDeviceId.empty()) return false;
+    static const CLSID kClsidPolicyConfig = {0x870af99c, 0x171d, 0x4f9e, {0xaf, 0x0d, 0xe6, 0x3d, 0xf4, 0x0c, 0x2b, 0xc9}};
+    IPolicyConfig* pPolicy = nullptr;
+    HRESULT hr = CoCreateInstance(kClsidPolicyConfig, nullptr, CLSCTX_ALL, __uuidof(IPolicyConfig), reinterpret_cast<void**>(&pPolicy));
+    if (FAILED(hr) || !pPolicy) return false;
+    HRESULT h1 = pPolicy->SetDefaultEndpoint(fullDeviceId.c_str(), eConsole);
+    pPolicy->SetDefaultEndpoint(fullDeviceId.c_str(), eMultimedia);
+    pPolicy->SetDefaultEndpoint(fullDeviceId.c_str(), eCommunications);
+    pPolicy->Release();
+    return SUCCEEDED(h1);
+}
+
 } // namespace audiohub
