@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 enum class EqBackendKind {
     None = 0,
@@ -11,10 +11,10 @@ enum class EqBackendKind {
     EqualizerApo = 2    // Legacy fallback if KlaraAPO is not yet installed
 };
 
-class EapoManager {
+class EqEngine {
 public:
-    EapoManager(std::wstring localProfilesDir = {},
-                std::wstring eapoConfigDir = L"C:\\Program Files\\EqualizerAPO\\config");
+    EqEngine(std::wstring localProfilesDir = {},
+             std::wstring eapoConfigDir = L"C:\\Program Files\\EqualizerAPO\\config");
 
     void setDirectories(const std::wstring& localProfilesDir, const std::wstring& eapoConfigDir);
     const std::wstring& localProfilesDir() const { return localProfilesDir_; }
@@ -34,8 +34,8 @@ public:
     // Live-applies unsaved EQ text content directly for real-time auditioning
     bool applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError);
 
-    // Bypasses EQ -> 100% bit-transparent raw headphone sound
-    bool applyBypass(bool isEnglish, std::wstring& outError);
+    // Bypasses EQ -> 100% bit-transparent raw headphone/speaker sound
+    bool applyBypass(bool isEnglish, std::wstring& outError, bool forceWrite = false);
 
     const std::wstring& lastAppliedProfile() const { return lastApplied_; }
     void clearCache() { lastApplied_.clear(); }
@@ -49,4 +49,4 @@ private:
     std::wstring lastApplied_;
 };
 
-} // namespace audiohub
+} // namespace klara

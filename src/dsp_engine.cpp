@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace audiohub {
+namespace klara {
 
 namespace {
 constexpr float kTwoPi = 6.28318530717958647692f;
@@ -24,6 +24,8 @@ DspEngine::DspEngine() {
     setHighPass(hpf_, 85.0f, 0.7071f);
     setBandPass(deEssBand_, 6800.0f, 1.8f); // Sibilance detector (5.5kHz - 9.5kHz)
     setHighPass(revHpf_, 210.0f, 0.7071f);  // Keep low bass out of vocal reverb for clean studio clarity
+    setBandPass(screamLoBp_, 300.0f, 0.65f);      // Chest-voice fundamental band (135-600 Hz)
+    setBandPass(screamDetectBp_, 2600.0f, 1.05f); // High-pitch shriek harmonic band (1.6-4.1 kHz)
 
     for (int i = 0; i < kDrFftSize; ++i) {
         float hann = 0.5f * (1.0f - std::cos(kTwoPi * static_cast<float>(i) / static_cast<float>(kDrFftSize)));
@@ -56,6 +58,18 @@ DspEngine::~DspEngine() {
     if (rnnState_) {
         rnnoise_destroy(rnnState_);
         rnnState_ = nullptr;
+    }
+}
+
+void DspEngine::warmupEngine() {
+    // Pre-initialize DeepFilterNet3 BEFORE WASAPI capture starts streaming so Google Meet / Discord
+    // never experience a 150-300ms cold-start hiccup on the very first spoken word!
+    const bool aiOn = params_.aiDenoiseEnabled.load(std::memory_order_relaxed);
+    const auto engine = static_cast<AiDenoiseEngine>(params_.aiEngine.load(std::memory_order_relaxed));
+    if (aiOn && engine == AiDenoiseEngine::DeepFilterNet3 && !dfInitAttempted_) {
+        dfInitAttempted_ = true;
+        deepFilter_.init(kSampleRate);
+        telemetry_.deepFilterActive.store(deepFilter_.isLoaded(), std::memory_order_relaxed);
     }
 }
 
@@ -94,7 +108,16 @@ void DspEngine::reset() {
     gateStateOpen_ = false;
     gateGain_ = 1.0f;
     gateHoldSamples_ = 0;
+    vadConsecSpeech_ = 0;
+    lastFrameRawRms_ = 0.0f;
     silentSamples_ = 0;
+    clickLpState_ = 0.0f;
+    clickLowEnv_ = 0.0f;
+    clickFastEnv_ = 0.0f;
+    clickSlowEnv_ = 0.002f;
+    clickGainSmooth_ = 1.0f;
+    autoLevelEnv_ = 0.06f;
+    autoLevelGain_ = 1.0f;
     telemetry_.silenceSleeping.store(false, std::memory_order_relaxed);
     telemetry_.gameEcoActive.store(false, std::memory_order_relaxed);
 
@@ -106,6 +129,7 @@ void DspEngine::reset() {
     drHistIdx_ = 0;
     drLateRev_.fill(0.0f);
     drPrevGain_.fill(1.0f);
+    drPrevCurP_.fill(0.0f);
 
     hpf_.reset();
     eqLow_.reset();
@@ -113,8 +137,22 @@ void DspEngine::reset() {
     eqHigh_.reset();
     deEssBand_.reset();
     revHpf_.reset();
+    screamLoBp_.reset();
+    screamDetectBp_.reset();
     lastColorX_ = -999.0f;
     lastColorY_ = -999.0f;
+    lastHeadsetMode_ = false;
+    screamBroadEnv_ = 0.0f;
+    screamLoEnv_ = 0.0f;
+    screamHiEnv_ = 0.0f;
+    screamNormPeakEnv_ = 0.095f;
+    screamDuckGain_ = 1.0f;
+    screamMuffleMix_ = 0.0f;
+    screamBypassMix_ = 0.0f;
+    screamSilenceSamples_ = 0;
+    screamConfirmSamples_ = 0;
+    screamHoldSamples_ = 0;
+    screamTriggered_ = false;
 
     warmthLpState_ = 0.0f;
     warmthDcPrevIn_ = 0.0f;
@@ -125,13 +163,21 @@ void DspEngine::reset() {
     funPitchBuf_.fill(0.0f);
     funPitchWrite_ = 0;
     funPitchPhase_ = 0.0;
+    wsolaPosA_ = 0.0;
+    wsolaPosB_ = 0.0;
+    wsolaPhaseA_ = 0.0;
+    wsolaPhaseB_ = 0.5;
+    wsolaInit_ = false;
     funEchoBuf_.fill(0.0f);
     funEchoWrite_ = 0;
     funModPhase_ = 0.0;
     funFilter1_.reset();
     funFilter2_.reset();
     funFilter3_.reset();
+    funFilter4_.reset();
     lastFunMode_ = -1;
+    telemetry_.screamLevelDb.store(-60.0f, std::memory_order_relaxed);
+    telemetry_.screamActive.store(false, std::memory_order_relaxed);
 
     preDelayBuf_.fill(0.0f);
     preDelayPos_ = 0;
@@ -189,22 +235,45 @@ void DspEngine::processDereverbFrame(float amount) {
 
     fftRadix2(spec, false);
 
-    // Smooth late-reverb tail model tuned to avoid sentence-end pumping/clicking
-    const float gamma = 0.84f + amount * 0.06f;
-    const float revAlpha = 0.16f + amount * 0.36f;
-    const float overSub = 0.60f + amount * 0.90f;
-    const float minGain = 0.45f - amount * 0.30f; // Gentle floor (0.45 .. 0.15) keeps word tails silky
+    // Upgraded Empty-Room Multi-Band Long-Window De-Reverb (1024-FFT / 256-hop = 5.33ms, 46.9 Hz bins, 4 taps up to ~300ms!)
+    // Targets hollow hard-wall living-room resonances (140-2200 Hz) & inter-syllable late tails while preserving crisp direct speech.
+    const float revAlpha = 0.28f + amount * 0.50f;
+    const float overSub  = 1.05f + amount * 1.75f;
+    const float minGain  = 0.26f - amount * 0.21f; // 0.26 .. 0.05 (-11.7..-26 dB effective empty-room tail suppression)
+    const int earlyTap   = (drHistIdx_ + kDrDelayFrames - 5)  % kDrDelayFrames; // ~27ms early wall slapback
+    const int midTap     = (drHistIdx_ + kDrDelayFrames - 14) % kDrDelayFrames; // ~75ms mid-room reflection
+    const int tailTap    = (drHistIdx_ + kDrDelayFrames - 29) % kDrDelayFrames; // ~155ms empty living-room ring
+    // drHistIdx_ itself holds ~298ms long bare-room late tail!
 
     std::array<float, kDrBins> rawGain{};
     for (int k = 0; k < kDrBins; ++k) {
         float curP = std::norm(spec[k]);
-        float delayedP = drPowerHist_[drHistIdx_][k];
+        float longTailP = drPowerHist_[drHistIdx_][k]; // ~298ms bare-room late tail
+        float refP = 0.18f * drPowerHist_[earlyTap][k] +
+                     0.34f * drPowerHist_[midTap][k] +
+                     0.30f * drPowerHist_[tailTap][k] +
+                     0.18f * longTailP;
         drPowerHist_[drHistIdx_][k] = curP;
 
-        float bandGamma = (k < 24) ? std::min(0.93f, gamma + 0.025f) : gamma;
-        drLateRev_[k] = std::max(bandGamma * drLateRev_[k], revAlpha * delayedP);
+        // Hard-wall living-room frequency-dependent RT60 curve:
+        // Low-mid boom (140-450 Hz) & boxy "bathroom" resonance (450-2200 Hz) ring longest; keep >5.5 kHz air natural!
+        float bandGamma = 0.89f + amount * 0.03f;
+        if (k >= 3 && k <= 10)      bandGamma = 0.945f + amount * 0.028f; // hollow low-mid boom
+        else if (k > 10 && k <= 47) bandGamma = 0.938f + amount * 0.032f; // bare-room boxy resonance
+        else if (k > 117)           bandGamma = 0.80f + amount * 0.03f;   // preserve vocal air & crispness
 
-        float cleanP = std::max(0.0f, curP - overSub * drLateRev_[k]);
+        drLateRev_[k] = std::max(bandGamma * drLateRev_[k], revAlpha * refP);
+
+        // Dual-direction Onset Preservation + Inter-Syllable Decay Tail Boost:
+        // - Rising direct voice onset (riseRatio > 1.08) -> protect crisp attack cleanly
+        // - Falling post-word tail (riseRatio < 0.85)    -> boost late-reverb suppression by +35% to cut trailing echo!
+        const float riseRatio = curP / (drPrevCurP_[k] + 1e-8f);
+        drPrevCurP_[k] = 0.68f * drPrevCurP_[k] + 0.32f * curP;
+        const float onsetBlend = clampf((riseRatio - 1.08f) * 1.45f, 0.0f, 1.0f);
+        const float decayBoost = clampf((0.88f - riseRatio) * 1.6f, 0.0f, 1.0f);
+        const float effOverSub = overSub * (1.0f - 0.62f * onsetBlend + 0.38f * decayBoost);
+
+        float cleanP = std::max(0.0f, curP - effOverSub * drLateRev_[k]);
         float targetGain = cleanP / (curP + 1e-7f);
         rawGain[k] = std::sqrt(clampf(targetGain, minGain * minGain, 1.0f));
     }
@@ -215,11 +284,14 @@ void DspEngine::processDereverbFrame(float amount) {
         if (k > 0 && k < kDrBins - 1) {
             freqSmooth = 0.22f * rawGain[k - 1] + 0.56f * rawGain[k] + 0.22f * rawGain[k + 1];
         }
-        // Extra-smooth temporal envelope (0.75/0.25) eliminates end-of-word pumping
-        float smoothed = 0.75f * drPrevGain_[k] + 0.25f * freqSmooth;
+        // Asymmetric temporal smoothing: instant open on direct speech, clean tight close on room tail
+        const float smoothCoeff = (freqSmooth > drPrevGain_[k]) ? 0.44f : 0.66f;
+        float smoothed = smoothCoeff * drPrevGain_[k] + (1.0f - smoothCoeff) * freqSmooth;
         drPrevGain_[k] = smoothed;
 
-        float finalGain = (1.0f - amount) + amount * smoothed;
+        // Perceptual strength curve so 30-55% already makes an empty living room sound dramatically dry & close-mic'd
+        const float wetBlend = std::pow(amount, 0.65f);
+        float finalGain = (1.0f - wetBlend) + wetBlend * smoothed;
         spec[k] *= finalGain;
         if (k > 0 && k < kDrBins - 1) {
             spec[kDrFftSize - k] *= finalGain;
@@ -251,6 +323,19 @@ void DspEngine::setHighPass(Biquad& bq, float fc, float q) {
     bq.b0 = ((1.0f + cosW0) * 0.5f) / a0;
     bq.b1 = (-(1.0f + cosW0)) / a0;
     bq.b2 = ((1.0f + cosW0) * 0.5f) / a0;
+    bq.a1 = (-2.0f * cosW0) / a0;
+    bq.a2 = (1.0f - alpha) / a0;
+}
+
+void DspEngine::setLowPass(Biquad& bq, float fc, float q) {
+    const float w0 = kTwoPi * fc / static_cast<float>(kSampleRate);
+    const float cosW0 = std::cos(w0);
+    const float sinW0 = std::sin(w0);
+    const float alpha = sinW0 / (2.0f * q);
+    const float a0 = 1.0f + alpha;
+    bq.b0 = ((1.0f - cosW0) * 0.5f) / a0;
+    bq.b1 = (1.0f - cosW0) / a0;
+    bq.b2 = ((1.0f - cosW0) * 0.5f) / a0;
     bq.a1 = (-2.0f * cosW0) / a0;
     bq.a2 = (1.0f - alpha) / a0;
 }
@@ -315,12 +400,24 @@ void DspEngine::setPeaking(Biquad& bq, float fc, float q, float gainDb) {
     bq.a2 = (1.0f - alpha / A) / a0;
 }
 
-void DspEngine::updateVoiceEqCoeffs(float colorX, float colorY) {
-    if (std::fabs(colorX - lastColorX_) < 0.005f && std::fabs(colorY - lastColorY_) < 0.005f) {
+void DspEngine::updateVoiceEqCoeffs(float colorX, float colorY, bool headsetMode) {
+    if (headsetMode == lastHeadsetMode_ &&
+        std::fabs(colorX - lastColorX_) < 0.005f && std::fabs(colorY - lastColorY_) < 0.005f) {
         return;
     }
     lastColorX_ = colorX;
     lastColorY_ = colorY;
+    lastHeadsetMode_ = headsetMode;
+
+    if (headsetMode) {
+        // Gaming electret boom-mic bandwidth voicing:
+        // Tightens dynamic-mic proximity bass (<190Hz), lifts forward esports comms presence (2.25kHz),
+        // and applies natural boom-mic air rolloff (>6.8kHz) so dynamic mics sound like crisp gaming headsets!
+        setLowShelf(eqLow_, 190.0f, -6.8f);
+        setPeaking(eqMid_, 2250.0f, 0.95f, +4.4f);
+        setHighShelf(eqHigh_, 6800.0f, -4.6f);
+        return;
+    }
 
     float lowDb  = clampf(-colorX * 7.0f - std::max(0.0f, colorY) * 1.5f, -6.0f, 7.5f);
     float midDb  = clampf(colorX * 3.5f + colorY * 1.5f, -2.5f, 4.5f);
@@ -427,6 +524,91 @@ float DspEngine::processDualTapPitch(float x, float ratio, double winLenSamples)
     return s1 * w1 + s2 * (1.0f - w1);
 }
 
+float DspEngine::processWsolaPitchUp(float x, float ratio, int grainLen) {
+    funPitchBuf_[funPitchWrite_] = x;
+    const int L = std::clamp(grainLen, 512, 1280);
+    const double invL = 1.0 / static_cast<double>(L);
+    const double safeMinDelay = std::ceil(static_cast<double>(L) * std::max(0.05, static_cast<double>(ratio) - 1.0)) + 96.0;
+    constexpr int kSearchSpan = 320; // ~6.7ms pitch-period correlation span (covers 150-500 Hz fundamentals)
+
+    if (!wsolaInit_) {
+        wsolaInit_ = true;
+        wsolaPhaseA_ = 0.0;
+        wsolaPhaseB_ = 0.5;
+        double startPos = static_cast<double>(funPitchWrite_) - (safeMinDelay + 160.0);
+        while (startPos < 0.0) startPos += static_cast<double>(kFunBufSize);
+        wsolaPosA_ = startPos;
+        wsolaPosB_ = startPos;
+    }
+
+    auto readBuf = [this](double pos) -> float {
+        while (pos < 0.0) pos += static_cast<double>(kFunBufSize);
+        int i0 = static_cast<int>(pos) & kFunBufMask;
+        int i1 = (i0 + 1) & kFunBufMask;
+        float frac = static_cast<float>(pos - std::floor(pos));
+        return funPitchBuf_[i0] + frac * (funPitchBuf_[i1] - funPitchBuf_[i0]);
+    };
+
+    auto findPhaseLockedStart = [this, safeMinDelay](double otherPos) -> double {
+        // Strictly causal 248-sample backward template (32 taps x stride 8) phase-locks fresh grain to peak-weight grain!
+        const int refBase = (static_cast<int>(otherPos) - 248 + kFunBufSize) & kFunBufMask;
+        float refE = 1e-7f;
+        float refTap[32];
+        for (int k = 0; k < 32; ++k) {
+            float v = funPitchBuf_[(refBase + k * 8) & kFunBufMask];
+            refTap[k] = v;
+            refE += v * v;
+        }
+        const int baseCand = (funPitchWrite_ - static_cast<int>(safeMinDelay) - kSearchSpan + kFunBufSize) & kFunBufMask;
+        int bestShift = kSearchSpan / 2;
+        float bestScore = -1e9f;
+        for (int s = 0; s <= kSearchSpan; s += 4) {
+            const int cBase = (baseCand + s - 248 + kFunBufSize) & kFunBufMask;
+            float dot = 0.0f;
+            float candE = 1e-7f;
+            for (int k = 0; k < 32; ++k) {
+                float v = funPitchBuf_[(cBase + k * 8) & kFunBufMask];
+                dot += refTap[k] * v;
+                candE += v * v;
+            }
+            float score = dot / std::sqrt(refE * candE);
+            if (score > bestScore) {
+                bestScore = score;
+                bestShift = s;
+            }
+        }
+        double res = static_cast<double>(funPitchWrite_) - (safeMinDelay + static_cast<double>(kSearchSpan - bestShift));
+        while (res < 0.0) res += static_cast<double>(kFunBufSize);
+        while (res >= static_cast<double>(kFunBufSize)) res -= static_cast<double>(kFunBufSize);
+        return res;
+    };
+
+    float sA = readBuf(wsolaPosA_);
+    float sB = readBuf(wsolaPosB_);
+    float sinA = std::sin(3.14159265358979323846f * static_cast<float>(wsolaPhaseA_));
+    float wA = sinA * sinA;
+    float out = sA * wA + sB * (1.0f - wA);
+
+    wsolaPosA_ += static_cast<double>(ratio);
+    if (wsolaPosA_ >= static_cast<double>(kFunBufSize)) wsolaPosA_ -= static_cast<double>(kFunBufSize);
+    wsolaPosB_ += static_cast<double>(ratio);
+    if (wsolaPosB_ >= static_cast<double>(kFunBufSize)) wsolaPosB_ -= static_cast<double>(kFunBufSize);
+
+    wsolaPhaseA_ += invL;
+    if (wsolaPhaseA_ >= 1.0) {
+        wsolaPhaseA_ -= 1.0;
+        wsolaPosA_ = findPhaseLockedStart(wsolaPosB_);
+    }
+    wsolaPhaseB_ += invL;
+    if (wsolaPhaseB_ >= 1.0) {
+        wsolaPhaseB_ -= 1.0;
+        wsolaPosB_ = findPhaseLockedStart(wsolaPosA_);
+    }
+
+    funPitchWrite_ = (funPitchWrite_ + 1) & kFunBufMask;
+    return out;
+}
+
 float DspEngine::processFunVoiceEffect(float x, FunVoiceMode mode, float amount) {
     if (mode == FunVoiceMode::Off) return x;
     int m = static_cast<int>(mode);
@@ -437,9 +619,25 @@ float DspEngine::processFunVoiceEffect(float x, FunVoiceMode mode, float amount)
         funFilter3_.reset();
         funFilter4_.reset();
         funPitchBuf_.fill(0.0f);
+        funPitchWrite_ = 0;
+        funPitchPhase_ = 0.0;
+        wsolaInit_ = false;
         funEchoBuf_.fill(0.0f);
         funInEnv_ = 0.01f;
         funOutEnv_ = 0.01f;
+        screamBroadEnv_ = 0.0f;
+        screamLoEnv_ = 0.0f;
+        screamHiEnv_ = 0.0f;
+        screamNormPeakEnv_ = 0.095f;
+        screamDuckGain_ = 1.0f;
+        screamMuffleMix_ = 0.0f;
+        screamBypassMix_ = 0.0f;
+        screamSilenceSamples_ = 0;
+        screamConfirmSamples_ = 0;
+        screamHoldSamples_ = 0;
+        screamTriggered_ = false;
+        screamLoBp_.reset();
+        screamDetectBp_.reset();
         switch (mode) {
             case FunVoiceMode::WalkieTalkie:
                 setHighPass(funFilter1_, 480.0f, 0.9f);
@@ -455,27 +653,25 @@ float DspEngine::processFunVoiceEffect(float x, FunVoiceMode mode, float amount)
                 setHighShelf(funFilter2_, 3800.0f, -4.5f);
                 break;
             case FunVoiceMode::LightFemale:
-                // Remove male chest fundamental (<175Hz), lift female formants (1.15k + 2.65k), tame pitch-shift harshness (>6.2k)
-                setHighPass(funFilter1_, 175.0f, 0.75f);
-                setPeaking(funFilter2_, 1150.0f, 1.1f, 3.5f);
-                setPeaking(funFilter3_, 2650.0f, 1.0f, 4.0f);
-                setHighShelf(funFilter4_, 6200.0f, -3.5f);
+                // Clean natural feminine timbre: gentle male chest rolloff (<155Hz), subtle vocal sheen (2.45k/5.2k),
+                // smooth high-end rolloff (8.5kHz) without nasal 1.1kHz honk!
+                setHighPass(funFilter1_, 155.0f, 0.72f);
+                setPeaking(funFilter2_, 2450.0f, 0.85f, 1.8f);
+                setPeaking(funFilter3_, 5200.0f, 0.90f, 1.5f);
+                setLowPass(funFilter4_, 8500.0f, 0.71f);
                 break;
             case FunVoiceMode::Chipmunk:
-                // Crisp high-register cartoon timbre
-                setHighPass(funFilter1_, 260.0f, 0.8f);
-                setPeaking(funFilter2_, 2800.0f, 1.0f, 3.5f);
-                setHighShelf(funFilter3_, 4800.0f, 2.5f);
+                // Crisp adorable cartoon voice with smooth anti-aliasing rolloff (>6.5kHz)
+                setHighPass(funFilter1_, 240.0f, 0.75f);
+                setPeaking(funFilter2_, 2300.0f, 0.90f, 1.0f);
+                setLowPass(funFilter3_, 6500.0f, 0.75f);
                 break;
-            case FunVoiceMode::CyberRobot:
-                // Clear intelligible voice with crisp 2.2kHz metallic sheen
-                setHighPass(funFilter1_, 180.0f, 0.71f);
-                setPeaking(funFilter2_, 2200.0f, 1.4f, 4.5f);
-                break;
-            case FunVoiceMode::Megaphone:
-                setHighPass(funFilter1_, 620.0f, 1.1f);
-                setPeaking(funFilter2_, 1900.0f, 1.4f, 5.5f);
-                setHighShelf(funFilter3_, 3800.0f, -8.5f);
+            case FunVoiceMode::ScreamDuck:
+                // Authentic gaming-headset ANC over-suppression signature:
+                // 100% transparent on normal speech; when volume surges or pitch shrieks, morphs into
+                // distant muffled narrowband voice (340-1200 Hz) with smooth -12..-16dB ducking (never silent!)
+                setLowPass(funFilter2_, 1200.0f, 0.78f);
+                setHighPass(funFilter3_, 340.0f, 0.80f);
                 break;
             default:
                 break;
@@ -523,76 +719,54 @@ float DspEngine::processFunVoiceEffect(float x, FunVoiceMode mode, float amount)
             break;
         }
         case FunVoiceMode::LightFemale: {
-            // Smooth 16ms Hann pitch shift (+3.0 .. +6.0 semitones; 60% = +4.8 semitones sweet spot)
-            float semitones = 3.0f + amt * 3.0f;
+            // Phase-locked WSOLA pitch shift (+2.6 .. +5.0 semitones; 70% = +4.3 st natural bright female register)
+            // Unity-gain WSOLA + Fletcher-Munson high-register trim (0.72x) + soft anti-clip knee (no latency-mismatch boost!)
+            float semitones = 2.6f + amt * 2.4f;
             float ratio = std::pow(2.0f, semitones / 12.0f);
-            y = processDualTapPitch(x, ratio, 768.0);
+            y = processWsolaPitchUp(x, ratio, 1024);
             y = funFilter1_.process(y);
             y = funFilter2_.process(y);
             y = funFilter3_.process(y);
             y = funFilter4_.process(y);
-            y *= 1.15f;
-            break;
+            y *= 0.72f;
+            return 0.62f * std::tanh(y / 0.62f);
         }
         case FunVoiceMode::Chipmunk: {
-            // Crisp 12ms short-window pitch shift (+7.0 .. +12.0 semitones; 60% = +10 semitones classic cartoon!)
-            float semitones = 7.0f + amt * 5.0f;
+            // Phase-locked WSOLA cartoon shift (+7.0 .. +11.5 semitones; zero 65Hz warble & zero clipping!)
+            // Fletcher-Munson 2-4kHz loudness trim (0.58x) + silky anti-clip knee so loud laughs never blow out!
+            float semitones = 7.0f + amt * 4.5f;
             float ratio = std::pow(2.0f, semitones / 12.0f);
-            y = processDualTapPitch(x, ratio, 576.0);
+            y = processWsolaPitchUp(x, ratio, 896);
             y = funFilter1_.process(y);
             y = funFilter2_.process(y);
             y = funFilter3_.process(y);
-            y *= 1.25f;
-            break;
+            y *= 0.58f;
+            return 0.54f * std::tanh(y / 0.54f);
         }
-        case FunVoiceMode::CyberRobot: {
-            // Triple metallic comb vocoder + gentle vocal-cord AM + 45% clear dry speech blend!
-            double modHz = 38.0 + static_cast<double>(amt) * 27.0; // 38..65 Hz metallic larynx
-            funModPhase_ += kTwoPi * modHz / static_cast<double>(kSampleRate);
-            if (funModPhase_ > kTwoPi) funModPhase_ -= kTwoPi;
-            float modWave = 0.55f + 0.45f * std::sin(static_cast<float>(funModPhase_));
-
-            // Triple short metallic comb taps (4.5ms, 7.2ms, 11.5ms @ 48kHz)
-            float c1 = funEchoBuf_[(funEchoWrite_ - 216) & kFunBufMask];
-            float c2 = funEchoBuf_[(funEchoWrite_ - 346) & kFunBufMask];
-            float c3 = funEchoBuf_[(funEchoWrite_ - 552) & kFunBufMask];
-            float metallic = (c1 * 0.45f + c2 * 0.35f + c3 * 0.25f);
-            float fb = 0.38f + amt * 0.24f;
-            float wet = (x * modWave) + metallic * fb;
-            funEchoBuf_[funEchoWrite_] = std::tanh(wet * 0.85f);
-            funEchoWrite_ = (funEchoWrite_ + 1) & kFunBufMask;
-
-            // Blend 45% crisp speech with 55% metallic robot -> crystal clear intelligibility + awesome cyber texture!
-            y = funFilter1_.process(x * 0.45f + wet * 0.65f);
-            y = funFilter2_.process(y);
-            break;
-        }
-        case FunVoiceMode::Megaphone: {
-            y = funFilter1_.process(x);
-            y = funFilter2_.process(y);
-            y = funFilter3_.process(y);
-            float drive = 1.8f + amt * 3.0f;
-            y = std::tanh(y * drive) / std::tanh(drive);
-            int rd = (funEchoWrite_ - 2160) & kFunBufMask; // 45ms horn slapback
-            float echo = funEchoBuf_[rd];
-            funEchoBuf_[funEchoWrite_] = y;
-            funEchoWrite_ = (funEchoWrite_ + 1) & kFunBufMask;
-            y = (y + echo * 0.16f * amt) * 0.78f;
-            break;
+        case FunVoiceMode::ScreamDuck: {
+            // Soft-knee continuous ANC muffle-duck: 100% transparent in safe zone (< thresh - 5 dB),
+            // smoothly cushions inside the 5 dB approach zone, and progressively deepens above threshold!
+            const float muffled = funFilter3_.process(funFilter2_.process(x)) * 1.45f;
+            if (screamDuckGain_ >= 0.999f && screamMuffleMix_ <= 0.001f) {
+                return clampf(x, -0.95f, 0.95f);
+            }
+            const float m = clampf(screamMuffleMix_, 0.0f, 1.0f);
+            y = (x * (1.0f - m) + muffled * m) * screamDuckGain_;
+            return clampf(y, -0.95f, 0.95f);
         }
         default:
             return x;
     }
 
-    // Unified Automatic Loudness Matcher: keeps ALL 7 fun voices at the EXACT same volume as normal voice!
+    // Unified Automatic Loudness Matcher for WalkieTalkie / DeepUncle / DemonBass (capped to prevent onset spikes)
     const float absIn = std::fabs(x);
     const float absOut = std::fabs(y);
     const float envAlpha = 0.0015f; // ~14ms smooth envelope
     funInEnv_ += envAlpha * (absIn - funInEnv_);
     funOutEnv_ += envAlpha * (absOut - funOutEnv_);
-    if (funInEnv_ > 0.004f && funOutEnv_ > 0.002f) {
-        float targetGain = clampf(funInEnv_ / funOutEnv_, 0.45f, 2.2f);
-        y *= (0.35f + 0.65f * targetGain);
+    if (funInEnv_ > 0.006f && funOutEnv_ > 0.008f) {
+        float targetGain = clampf(funInEnv_ / funOutEnv_, 0.45f, 1.35f);
+        y *= (0.40f + 0.60f * targetGain);
     }
     return clampf(y, -0.95f, 0.95f);
 }
@@ -609,13 +783,15 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     const float dereverbAmt = clampf(params_.dereverbAmount.load(std::memory_order_relaxed), 0.0f, 1.0f);
 
     const bool fxOn = params_.voiceFxEnabled.load(std::memory_order_relaxed);
+    const bool headsetMode = params_.headsetMicMode.load(std::memory_order_relaxed);
     const float colorX = clampf(params_.colorX.load(std::memory_order_relaxed), -1.0f, 1.0f);
     const float colorY = clampf(params_.colorY.load(std::memory_order_relaxed), -1.0f, 1.0f);
     const float warmthAmt = clampf(params_.warmthAmount.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float deEssAmt = clampf(params_.deEsserAmount.load(std::memory_order_relaxed), 0.0f, 1.0f);
     const float compAmt = clampf(params_.compAmount.load(std::memory_order_relaxed), 0.0f, 1.0f);
-    const auto funMode = static_cast<FunVoiceMode>(std::clamp(params_.funVoiceMode.load(std::memory_order_relaxed), 0, 7));
+    const auto funMode = static_cast<FunVoiceMode>(std::clamp(params_.funVoiceMode.load(std::memory_order_relaxed), 0, 6));
     const float funAmt = clampf(params_.funVoiceAmount.load(std::memory_order_relaxed), 0.0f, 1.0f);
+    const float screamThreshDb = clampf(params_.screamThreshDb.load(std::memory_order_relaxed), -32.0f, -4.0f);
 
     // Handle 2-step calibration wizard commands
     if (params_.calibCancelRequested.exchange(false, std::memory_order_relaxed)) {
@@ -700,11 +876,22 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
                     rawPeak = std::max(rawPeak, std::fabs(s));
                 }
                 float rawRms = std::sqrt(rawSumSq / static_cast<float>(kRnnFrameSize));
+                lastFrameRawRms_ = rawRms * inputGain;
 
                 float rnnStr = (aiOn && !useDeepFilter) ? aiStrength : 0.0f;
                 lastVadProb_ = rnnoise_process_frame_ex(rnnState_, rnnOutBuf_.data(), rnnInBuf_.data(), rnnStr);
                 telemetry_.vadProb.store(lastVadProb_, std::memory_order_relaxed);
                 rnnPos_ = 0;
+
+                // Track consecutive voiced 10ms frames to block single-frame keyboard/mouse false opens
+                // while allowing gentle far-distance sustained speech (rawRms >= -48 dBFS) to open cleanly!
+                const bool strongVoiceFrame = (lastVadProb_ >= vadOpenThresh);
+                const bool farVoiceFrame = (lastFrameRawRms_ >= 0.0040f && lastVadProb_ >= vadOpenThresh * 0.78f);
+                if (strongVoiceFrame || farVoiceFrame) {
+                    vadConsecSpeech_ = std::min(vadConsecSpeech_ + 1, 20);
+                } else {
+                    vadConsecSpeech_ = 0;
+                }
 
                 if (calibPhase_ == CalibPhase::KeyboardStep) {
                     if (calibKeyDone_ < kCalibKeyFrames) {
@@ -752,11 +939,12 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     }
 
     // Update Silence Auto-Sleep tracker:
-    // If voice wakes the gate on this block -> wake instantaneously (0ms latency)!
-    // Otherwise after 0.5s with gate fully closed (< -40dB), short-circuit DeepFilterNet3, 512-FFT De-Reverb, and Studio FX!
-    const bool voiceTrigger = (aiOn && vadOpenThresh > 0.02f && lastVadProb_ >= vadOpenThresh);
-    if (calibActive || voiceTrigger || gateStateOpen_ || gateGain_ >= 0.01f) {
-        if (voiceTrigger || calibActive) {
+    // Wake immediately on soft far-speech onset (blockInPeak >= 0.0025f) so DeepFilterNet3 never clips the first syllable!
+    const bool screamModeOn = (funMode == FunVoiceMode::ScreamDuck);
+    const bool voiceTrigger = (aiOn && vadOpenThresh > 0.02f &&
+                               (lastVadProb_ >= vadOpenThresh * 0.78f || blockInPeak >= 0.004f));
+    if (calibActive || voiceTrigger || gateStateOpen_ || gateGain_ >= 0.01f || (screamModeOn && blockInPeak >= 0.02f)) {
+        if (voiceTrigger || calibActive || (screamModeOn && blockInPeak >= 0.02f)) {
             silentSamples_ = 0;
         }
     } else {
@@ -765,7 +953,7 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
 
     const bool silenceSleepNow = (!calibActive && aiOn && (vadOpenThresh > 0.02f) &&
                                   !voiceTrigger && !gateStateOpen_ && (gateGain_ < 0.01f) &&
-                                  (silentSamples_ >= kSampleRate / 2));
+                                  (silentSamples_ >= kSampleRate));
     telemetry_.silenceSleeping.store(silenceSleepNow, std::memory_order_relaxed);
 
     if (silenceSleepNow) {
@@ -775,6 +963,15 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
         telemetry_.inputPeak.store(std::max(blockInPeak, prevIn * 0.85f), std::memory_order_relaxed);
         telemetry_.outputPeak.store(prevOut * 0.70f, std::memory_order_relaxed);
         telemetry_.gateOpen.store(false, std::memory_order_relaxed);
+        telemetry_.screamLevelDb.store(-60.0f, std::memory_order_relaxed);
+        telemetry_.screamActive.store(false, std::memory_order_relaxed);
+        screamDuckGain_ = 1.0f;
+        screamMuffleMix_ = 0.0f;
+        screamBypassMix_ = 0.0f;
+        screamSilenceSamples_ = 0;
+        screamTriggered_ = false;
+        screamConfirmSamples_ = 0;
+        screamHoldSamples_ = 0;
         int sIdx = telemetry_.scopeWriteIdx.load(std::memory_order_relaxed);
         telemetry_.scopeSamples[sIdx].store(0.0f, std::memory_order_relaxed);
         telemetry_.scopeWriteIdx.store((sIdx + 1) % DspTelemetry::kScopeSize, std::memory_order_relaxed);
@@ -790,39 +987,149 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     }
 
     if (fxOn) {
-        updateVoiceEqCoeffs(colorX, colorY);
+        updateVoiceEqCoeffs(colorX, colorY, headsetMode);
     }
 
     const float compThreshLin = dbToLinear(-4.0f - compAmt * 22.0f);
     const float compRatio = 1.0f + compAmt * 3.8f;
     const float compMakeup = dbToLinear(compAmt * 7.5f);
 
-    // Stereo Studio Plate Reverb engages cleanly only in upper half of 2D pad (Y > 0)
-    const float spaceNorm = clampf(colorY, 0.0f, 1.0f);
+    // Stereo Studio Plate Reverb engages cleanly only in upper half of 2D pad (Y > 0) and is bypassed in Headset mode
+    const float spaceNorm = headsetMode ? 0.0f : clampf(colorY, 0.0f, 1.0f);
     const float reverbWet = fxOn ? (spaceNorm * spaceNorm * 0.34f) : 0.0f;
     const float reverbFeedback = 0.62f + spaceNorm * 0.20f;
     const float reverbDamp = 0.44f;
     constexpr int kPreDelaySamples = 864; // 18ms vocal pre-delay
 
     // Dual-Threshold Hysteresis Gate timing (48 kHz):
-    // 300ms hold + ultra-smooth 130ms release completely eliminates last-word "pata-pata" clicks!
-    constexpr float kGateOpenSpeed = 0.008f;    // ~3ms click-free attack
-    constexpr float kGateCloseSpeed = 0.00018f; // ~130ms silky tail fade
-    constexpr int kGateHoldSamples = 14400;     // 300ms hold
+    // 200ms hold + silky 110ms release prevents trailing keyboard bursts while keeping word endings clean!
+    constexpr float kGateOpenSpeed = 0.010f;     // ~2.2ms click-free attack (zero first-syllable clip)
+    constexpr float kGateCloseSpeed = 0.00022f;  // ~110ms silky tail fade
+    constexpr int kGateHoldSamples = 9600;       // 200ms hold
+    constexpr float kClickLpAlpha = 0.134f;      // ~1100 Hz 1-pole crossover for sub-band De-Clicker
 
     // Tube Warmth 1-pole low-mid split @ ~520 Hz
     constexpr float kWarmthLpAlpha = 0.064f;
     const float warmthDrive = 1.0f + warmthAmt * 2.6f;
 
+    // Per-Utterance Monotonic Soft-Knee ScreamDuck:
+    // Within a single spoken sentence:
+    //   1. Below (thresh - 5 dB): 100% pure unmodified normal voice
+    //   2. Approach knee (thresh - 5 dB .. thresh) -> Over threshold (or high-pitch shriek):
+    //      monotonically deepens ducking & ANC muffle (ONLY goes deeper within the sentence, NEVER rebounds
+    //      when breath weakens mid-sentence -> zero stuttering / zero word-chopping!)
+    //   3. Keeps ducked ANC state steadily until the entire utterance ends in silence (gate closed or
+    //      >= 160ms silence < -42 dBFS), then silently resets to 1.0/0.0 ready for the next sentence!
+    constexpr float kApproachKneeDb = 5.0f;
+    constexpr float kScreamFloor = 0.17f;       // -15.4 dB distant ANC floor (NEVER silent!)
+    constexpr int kUtteranceEndSilence = 8160;  // 170ms genuine silence resets latch for next sentence
+
     float blockOutPeak = 0.0f;
+    float blockScreamPeakEnv = 0.0f;
 
     for (int i = 0; i < numSamples; ++i) {
+        const float rawSig = stageBufA_[i];
         float sig = stageBufB_[i];
 
-        // Stage 3: Dual-Threshold Hysteresis Keyboard Gate
+        bool screamActiveNow = false;
+        if (screamModeOn) {
+            const float absRaw = std::fabs(rawSig);
+            const float absLo  = std::fabs(screamLoBp_.process(rawSig));
+            const float absHi  = std::fabs(screamDetectBp_.process(rawSig));
+            screamBroadEnv_ += ((absRaw > screamBroadEnv_) ? 0.0030f : 0.00035f) * (absRaw - screamBroadEnv_);
+            screamLoEnv_    += ((absLo > screamLoEnv_)     ? 0.0015f : 0.00040f) * (absLo - screamLoEnv_);
+            screamHiEnv_    += ((absHi > screamHiEnv_)     ? 0.0015f : 0.00040f) * (absHi - screamHiEnv_);
+            blockScreamPeakEnv = std::max(blockScreamPeakEnv, screamBroadEnv_);
+
+            const float meterDb = 20.0f * std::log10(screamBroadEnv_ * 1.35f + 1e-6f);
+            const float hiLoRatio = screamHiEnv_ / (screamLoEnv_ + 0.008f);
+            const float shriekBoostDb = (meterDb > screamThreshDb - 9.0f && hiLoRatio > 1.25f)
+                ? clampf((hiLoRatio - 1.25f) * 14.0f, 0.0f, 9.0f) : 0.0f;
+            const float effectiveDb = meterDb + shriekBoostDb;
+            const float overDb = effectiveDb - screamThreshDb;
+
+            // Detect genuine end-of-utterance silence (either noise gate fully closed, or 160ms raw silence < -42 dBFS)
+            const bool isQuietSample = (screamBroadEnv_ < 0.0060f) || (aiOn && vadOpenThresh > 0.02f && gateGain_ < 0.015f);
+            if (isQuietSample) {
+                screamSilenceSamples_ = std::min(screamSilenceSamples_ + 1, kUtteranceEndSilence * 2);
+            } else {
+                screamSilenceSamples_ = 0;
+            }
+
+            const bool utteranceEnded = (aiOn && vadOpenThresh > 0.02f && gateGain_ < 0.012f && screamBroadEnv_ < 0.012f) ||
+                                        (screamSilenceSamples_ >= kUtteranceEndSilence);
+
+            float desiredBypass = 0.0f;
+            if (utteranceEnded) {
+                // Utterance finished cleanly in silence -> silently reset latch for next sentence!
+                screamDuckGain_ = 1.0f;
+                screamMuffleMix_ = 0.0f;
+                screamTriggered_ = false;
+                screamHoldSamples_ = 0;
+                desiredBypass = 0.0f;
+            } else {
+                // Still inside an active utterance: compute monotonic target (ONLY deepens, NEVER releases mid-sentence!)
+                float targetDuck = 1.0f;
+                float targetMuffle = 0.0f;
+                if (overDb > -kApproachKneeDb) {
+                    if (overDb < 0.0f) {
+                        float t = (overDb + kApproachKneeDb) / kApproachKneeDb;
+                        float u = t * t;
+                        targetDuck   = 1.0f - 0.34f * u; // 1.0 -> 0.66 (-3.6 dB)
+                        targetMuffle = 0.32f * u;
+                        desiredBypass = 0.45f * u;
+                    } else {
+                        float depth = clampf(overDb / 6.0f, 0.0f, 1.0f);
+                        targetDuck   = 0.66f * std::pow(kScreamFloor / 0.66f, std::pow(depth, 0.72f));
+                        targetMuffle = clampf(0.32f + 0.68f * std::pow(depth, 0.65f), 0.32f, 1.0f);
+                        desiredBypass = 1.0f;
+                        screamTriggered_ = true;
+                    }
+                } else {
+                    // Breath weakening toward the end of the sentence: hand room-tail cleanup smoothly back to AI denoise
+                    // while keeping screamDuckGain_ & screamMuffleMix_ LATCHED steady!
+                    desiredBypass = (screamTriggered_ && screamBroadEnv_ >= 0.025f) ? 0.55f : 0.0f;
+                }
+
+                // Monotonic Per-Utterance Latch: smooth progressive deepening, ZERO upward rebound mid-sentence!
+                if (targetDuck < screamDuckGain_) {
+                    screamDuckGain_ += 0.0014f * (targetDuck - screamDuckGain_);
+                }
+                if (targetMuffle > screamMuffleMix_) {
+                    screamMuffleMix_ += 0.0016f * (targetMuffle - screamMuffleMix_);
+                }
+
+                screamActiveNow = (overDb >= -1.0f);
+            }
+
+            // Smooth bypass blend so AI denoise never eats active screams yet cleans trailing silence
+            const float bypSpeed = (desiredBypass > screamBypassMix_) ? 0.0032f : 0.00075f;
+            screamBypassMix_ += bypSpeed * (desiredBypass - screamBypassMix_);
+
+            if (screamBypassMix_ > 0.001f) {
+                sig = sig * (1.0f - screamBypassMix_) + rawSig * screamBypassMix_;
+            }
+        } else {
+            screamBypassMix_ = 0.0f;
+            screamDuckGain_ = 1.0f;
+            screamMuffleMix_ = 0.0f;
+            screamSilenceSamples_ = 0;
+            screamConfirmSamples_ = 0;
+            screamHoldSamples_ = 0;
+            screamTriggered_ = false;
+        }
+
+        // Stage 3: Sustained-Speech Hysteresis Keyboard Gate + Sub-Band Click/Keyboard Suppressor
         if (aiOn && vadOpenThresh > 0.02f) {
-            if (!gateStateOpen_) {
-                if (lastVadProb_ >= vadOpenThresh) {
+            if (screamActiveNow) {
+                // Keep gate locked open ONLY while scream is actively triggered (zero lingering raw tail!)
+                gateStateOpen_ = true;
+                gateHoldSamples_ = kGateHoldSamples / 2;
+            } else if (!gateStateOpen_) {
+                // Require 2 consecutive voiced 10ms frames (20ms) OR 3 far-speech frames to block single key/mouse clicks!
+                const bool openByStrong = (lastVadProb_ >= vadOpenThresh && vadConsecSpeech_ >= 2);
+                const bool openByFar    = (lastFrameRawRms_ >= 0.0040f && lastVadProb_ >= vadOpenThresh * 0.78f && vadConsecSpeech_ >= 3);
+                if (openByStrong || openByFar) {
                     gateStateOpen_ = true;
                     gateHoldSamples_ = kGateHoldSamples;
                 }
@@ -839,7 +1146,7 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
             if (gateStateOpen_) {
                 gateGain_ += kGateOpenSpeed * (1.0f - gateGain_);
             } else {
-                gateGain_ += kGateCloseSpeed * (0.003f - gateGain_);
+                gateGain_ += kGateCloseSpeed * (0.002f - gateGain_);
             }
         } else {
             gateStateOpen_ = true;
@@ -847,8 +1154,35 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
         }
         sig *= gateGain_;
 
-        // Stage 4: Smooth Room Echo Removal (De-Reverb, before Compressor)
-        if (dereverbAmt > 0.01f) {
+        // Stage 3b: Zero-Latency Sub-Band (>1.1 kHz) Impulsive Keyboard & Mouse De-Clicker
+        // Works EVEN WHILE TALKING ("边打字边说话")! Only attenuates unvoiced high-crest clicks where
+        // >1.1kHz spikes sharply ABOVE both slow consonant floor AND vocal chest body (never touches sustained vowels!).
+        if (aiOn && vadOpenThresh > 0.05f && !screamActiveNow) {
+            clickLpState_ += kClickLpAlpha * (sig - clickLpState_);
+            const float lowVoice = clickLpState_;
+            const float highBand = sig - lowVoice;
+            const float absLo = std::fabs(lowVoice);
+            const float absHi = std::fabs(highBand);
+
+            clickLowEnv_  += ((absLo > clickLowEnv_)  ? 0.005f : 0.0008f) * (absLo - clickLowEnv_);
+            clickFastEnv_ += ((absHi > clickFastEnv_) ? 0.018f : 0.0028f) * (absHi - clickFastEnv_);
+            clickSlowEnv_ += ((absHi > clickSlowEnv_) ? 0.00075f : 0.00035f) * (absHi - clickSlowEnv_);
+
+            float targetClickGain = 1.0f;
+            const float ratioThresh = 2.85f - vadOpenThresh * 0.55f; // ~2.5 at 65%
+            const bool unvoicedSpike = (clickFastEnv_ > clickLowEnv_ * 0.65f);
+            if (unvoicedSpike && clickFastEnv_ > clickSlowEnv_ * ratioThresh && clickFastEnv_ > 0.0028f) {
+                float excess = clickFastEnv_ / (clickSlowEnv_ * ratioThresh + 1e-6f);
+                float strength = vadOpenThresh * 2.4f;
+                targetClickGain = clampf(1.0f / (1.0f + (excess - 1.0f) * strength), 0.16f, 1.0f);
+            }
+            const float cgAlpha = (targetClickGain < clickGainSmooth_) ? 0.06f : 0.0035f;
+            clickGainSmooth_ += cgAlpha * (targetClickGain - clickGainSmooth_);
+            sig = lowVoice + highBand * clickGainSmooth_;
+        }
+
+        // Stage 4: Long-Window Multi-Band Room Echo Removal (De-Reverb, before Compressor)
+        if (dereverbAmt > 0.01f && !screamActiveNow) {
             drInRing_[(kDrFftSize - kDrHopSize) + drHopPos_] = sig;
             float dereverbed = drReadyOut_[drHopPos_];
             ++drHopPos_;
@@ -860,6 +1194,21 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
                 drHopPos_ = 0;
             }
             sig = dereverbed;
+        }
+
+        // Stage 4.5: Gentle Speech-Only Auto-Leveler (lifts far-distance speech ~+5dB without boosting room noise or keys!)
+        if ((aiOn || fxOn) && !screamActiveNow) {
+            const bool confirmedSpeech = gateStateOpen_ && (lastVadProb_ >= 0.65f) && (lastFrameRawRms_ >= 0.005f);
+            if (confirmedSpeech) {
+                const float absS = std::fabs(sig);
+                autoLevelEnv_ += ((absS > autoLevelEnv_) ? 0.00018f : 0.000045f) * (absS - autoLevelEnv_);
+                const float desiredGain = clampf(0.055f / (autoLevelEnv_ + 0.010f), 0.68f, 2.05f);
+                autoLevelGain_ += 0.00009f * (desiredGain - autoLevelGain_);
+            } else if (!gateStateOpen_) {
+                // Slowly relax toward unity during long silence so next onset has no sudden jump
+                autoLevelGain_ += 0.000015f * (1.0f - autoLevelGain_);
+            }
+            sig *= autoLevelGain_;
         }
 
         // Stage 5: Studio Vocal Beautifier (Voice Color EQ + Tube Warmth + De-Esser + Compressor)
@@ -965,6 +1314,17 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     telemetry_.inputPeak.store(std::max(blockInPeak, prevIn * 0.85f), std::memory_order_relaxed);
     telemetry_.outputPeak.store(std::max(blockOutPeak, prevOut * 0.85f), std::memory_order_relaxed);
     telemetry_.gateOpen.store(gateGain_ > 0.35f, std::memory_order_relaxed);
+    if (screamModeOn) {
+        float curDb = 20.0f * std::log10(blockScreamPeakEnv * 1.35f + 1e-6f);
+        curDb = clampf(curDb, -60.0f, 0.0f);
+        float prevDb = telemetry_.screamLevelDb.load(std::memory_order_relaxed);
+        telemetry_.screamLevelDb.store(curDb > prevDb ? curDb : (prevDb * 0.88f + curDb * 0.12f),
+                                       std::memory_order_relaxed);
+        telemetry_.screamActive.store(screamTriggered_ || screamDuckGain_ < 0.85f, std::memory_order_relaxed);
+    } else {
+        telemetry_.screamLevelDb.store(-60.0f, std::memory_order_relaxed);
+        telemetry_.screamActive.store(false, std::memory_order_relaxed);
+    }
 
     // Push signed peak sample into 64-point real-time UI waveform scope
     if (numSamples > 0) {
@@ -979,4 +1339,4 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     }
 }
 
-} // namespace audiohub
+} // namespace klara

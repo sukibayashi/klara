@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <unordered_set>
 
-namespace audiohub {
+namespace klara {
 
 namespace {
 
@@ -128,4 +128,4 @@ std::vector<RunningWindowEntry> ProcessMonitor::listVisibleWindows() {
     return ctx.results;
 }
 
-} // namespace audiohub
+} // namespace klara

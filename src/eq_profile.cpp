@@ -8,7 +8,7 @@
 #include <iomanip>
 #include <sstream>
 
-namespace audiohub {
+namespace klara {
 
 namespace {
 constexpr float kSampleRate = 48000.0f;
@@ -242,4 +242,4 @@ float EqProfile::peakGainDb() const {
     return peak;
 }
 
-} // namespace audiohub
+} // namespace klara

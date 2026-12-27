@@ -11,7 +11,7 @@
 #include <cmath>
 #include <cwctype>
 
-namespace audiohub {
+namespace klara {
 
 namespace {
 
@@ -142,14 +142,15 @@ bool WasapiRouter::start(const std::wstring& captureDeviceId,
     }
     if (!captureOnly && renderDeviceId.empty() && !monitorEnabled) {
         outError = isEnglish
-            ? L"No virtual sound card selected.\n\n- To test your voice in headphones, check 'Monitor (Instant Test)'.\n- To feed games / Discord / NVIDIA, enable 'CABLE Input' or 'Voicemeeter Input' in Windows Sound Settings and select it under Virtual Out."
-            : L"当前未选择虚拟声卡输出，且未开启监听测试。\n\n• 想在耳机里试听效果：请直接勾选「监听测试 (勾选即试听)」。\n• 想给游戏 / 语音软件 / NVIDIA 录制使用：请点击「声音面板」启用 CABLE Input 或 Voicemeeter Input，再选为虚拟输出。";
+            ? L"No virtual sound card selected.\n\n- To test your voice in headphones, check 'Monitor (Instant Test)'.\n- To feed games / voice / recording apps, enable 'CABLE Input' in Windows Sound Settings and select it under Virtual Out."
+            : L"当前未选择虚拟声卡输出，且未开启监听测试。\n\n• 想在耳机里试听效果：请直接勾选「监听测试 (勾选即试听)」。\n• 想给游戏 / 语音 / 录屏软件使用：请点击「声音面板」启用 CABLE Input，再选为虚拟输出。";
         return false;
     }
 
     primaryRing_.clear();
     monitorRing_.clear();
     dsp_.reset();
+    dsp_.warmupEngine();
 
     channelMode_.store(static_cast<int>(channelMode), std::memory_order_relaxed);
     stopRequested_.store(false, std::memory_order_release);
@@ -226,11 +227,6 @@ void WasapiRouter::captureThreadFunc(std::wstring deviceId) {
 
     DWORD taskIndex = 0;
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
-
-    IMMDeviceEnumerator* enumerator = nullptr;
-    IMMDevice* device = nullptr;
-    IAudioClient* client = nullptr;
-    IAudioCaptureClient* captureClient = nullptr;
     HANDLE eventHandle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
     std::vector<float> monoIn;
@@ -238,105 +234,136 @@ void WasapiRouter::captureThreadFunc(std::wstring deviceId) {
     monoIn.reserve(2048);
     stereoOut.reserve(4096);
 
-    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                  __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-    if (SUCCEEDED(hr) && enumerator) {
-        device = getDeviceByIdOrDefault(enumerator, deviceId, eCapture);
-    }
-    if (device) {
-        hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
-    }
+    IMMDeviceEnumerator* enumerator = nullptr;
+    CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                     __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
 
-    WORD channels = 2;
-    WAVEFORMATEXTENSIBLE wf = makeFloat48kFormat(channels);
-    if (client) {
-        const REFERENCE_TIME bufferDuration = 400000; // 40 ms shared buffer
-        DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
-                      AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
-                      AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, bufferDuration, 0,
-                                reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
-        if (FAILED(hr)) {
-            channels = 1;
-            wf = makeFloat48kFormat(channels);
+    // Auto-reconnect supervision loop: seamlessly recovers from USB mic hot-unplug/replug & Bluetooth HFP/A2DP mode switches!
+    while (!stopRequested_.load(std::memory_order_acquire)) {
+        IMMDevice* device = nullptr;
+        IAudioClient* client = nullptr;
+        IAudioCaptureClient* captureClient = nullptr;
+
+        HRESULT hr = E_FAIL;
+        if (enumerator) {
+            device = getDeviceByIdOrDefault(enumerator, deviceId, eCapture);
+        }
+        if (device) {
+            hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
+        }
+
+        WORD channels = 2;
+        WAVEFORMATEXTENSIBLE wf = makeFloat48kFormat(channels);
+        if (SUCCEEDED(hr) && client) {
+            const REFERENCE_TIME bufferDuration = 400000; // 40 ms shared buffer
+            DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                          AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                          AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
             hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, bufferDuration, 0,
                                     reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
-        }
-    }
-
-    if (SUCCEEDED(hr) && client && eventHandle) {
-        hr = client->SetEventHandle(eventHandle);
-    }
-    if (SUCCEEDED(hr) && client) {
-        hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&captureClient));
-    }
-    if (SUCCEEDED(hr) && client && captureClient) {
-        hr = client->Start();
-    }
-
-    if (SUCCEEDED(hr) && captureClient) {
-        while (!stopRequested_.load(std::memory_order_acquire)) {
-            DWORD waitRes = WaitForSingleObject(eventHandle, 50);
-            if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) {
-                break;
+            if (FAILED(hr)) {
+                channels = 1;
+                wf = makeFloat48kFormat(channels);
+                hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, bufferDuration, 0,
+                                        reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
             }
+        }
 
-            UINT32 packetLength = 0;
-            while (SUCCEEDED(captureClient->GetNextPacketSize(&packetLength)) && packetLength > 0) {
-                BYTE* data = nullptr;
-                UINT32 framesAvailable = 0;
-                DWORD flags = 0;
-                if (FAILED(captureClient->GetBuffer(&data, &framesAvailable, &flags, nullptr, nullptr))) {
+        if (SUCCEEDED(hr) && client && eventHandle) {
+            ResetEvent(eventHandle);
+            hr = client->SetEventHandle(eventHandle);
+        }
+        if (SUCCEEDED(hr) && client) {
+            hr = client->GetService(__uuidof(IAudioCaptureClient), reinterpret_cast<void**>(&captureClient));
+        }
+        if (SUCCEEDED(hr) && client && captureClient) {
+            hr = client->Start();
+        }
+
+        if (SUCCEEDED(hr) && captureClient) {
+            bool deviceLost = false;
+            while (!stopRequested_.load(std::memory_order_acquire) && !deviceLost) {
+                DWORD waitRes = WaitForSingleObject(eventHandle, 50);
+                if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) {
+                    deviceLost = true;
                     break;
                 }
 
-                monoIn.resize(framesAvailable);
-                stereoOut.resize(static_cast<size_t>(framesAvailable) * 2);
+                UINT32 packetLength = 0;
+                HRESULT pktHr = captureClient->GetNextPacketSize(&packetLength);
+                if (FAILED(pktHr)) {
+                    deviceLost = true;
+                    break;
+                }
+                while (pktHr == S_OK && packetLength > 0) {
+                    BYTE* data = nullptr;
+                    UINT32 framesAvailable = 0;
+                    DWORD flags = 0;
+                    HRESULT bufHr = captureClient->GetBuffer(&data, &framesAvailable, &flags, nullptr, nullptr);
+                    if (FAILED(bufHr)) {
+                        deviceLost = true;
+                        break;
+                    }
 
-                if (flags & AUDCLNT_BUFFERFLAGS_SILENT || !data) {
-                    std::fill(monoIn.begin(), monoIn.end(), 0.0f);
-                } else {
-                    const float* fdata = reinterpret_cast<const float*>(data);
-                    const auto chMode = static_cast<InputChannelMode>(channelMode_.load(std::memory_order_relaxed));
-                    if (channels == 1) {
-                        for (UINT32 i = 0; i < framesAvailable; ++i) {
-                            monoIn[i] = fdata[i];
-                        }
+                    monoIn.resize(framesAvailable);
+                    stereoOut.resize(static_cast<size_t>(framesAvailable) * 2);
+
+                    if (flags & AUDCLNT_BUFFERFLAGS_SILENT || !data) {
+                        std::fill(monoIn.begin(), monoIn.end(), 0.0f);
                     } else {
-                        for (UINT32 i = 0; i < framesAvailable; ++i) {
-                            float l = fdata[i * 2];
-                            float r = fdata[i * 2 + 1];
-                            if (chMode == InputChannelMode::LeftOnly) {
-                                monoIn[i] = l;
-                            } else if (chMode == InputChannelMode::RightOnly) {
-                                monoIn[i] = r;
-                            } else {
-                                monoIn[i] = 0.5f * (l + r);
+                        const float* fdata = reinterpret_cast<const float*>(data);
+                        const auto chMode = static_cast<InputChannelMode>(channelMode_.load(std::memory_order_relaxed));
+                        if (channels == 1) {
+                            for (UINT32 i = 0; i < framesAvailable; ++i) {
+                                monoIn[i] = fdata[i];
+                            }
+                        } else {
+                            for (UINT32 i = 0; i < framesAvailable; ++i) {
+                                float l = fdata[i * 2];
+                                float r = fdata[i * 2 + 1];
+                                if (chMode == InputChannelMode::LeftOnly) {
+                                    monoIn[i] = l;
+                                } else if (chMode == InputChannelMode::RightOnly) {
+                                    monoIn[i] = r;
+                                } else {
+                                    monoIn[i] = 0.5f * (l + r);
+                                }
                             }
                         }
                     }
-                }
 
-                captureClient->ReleaseBuffer(framesAvailable);
+                    captureClient->ReleaseBuffer(framesAvailable);
 
-                // Process mono input -> true stereo studio output (RNNoise + Voice Color + Comp + Stereo Reverb)
-                dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
+                    // Process mono input -> true stereo studio output (AI Denoise + Voice Color + Comp + Stereo Reverb)
+                    dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
 
-                if (primaryActive_.load(std::memory_order_relaxed)) {
-                    primaryRing_.push(stereoOut.data(), framesAvailable);
-                }
-                if (monitorActive_.load(std::memory_order_relaxed)) {
-                    monitorRing_.push(stereoOut.data(), framesAvailable);
+                    if (primaryActive_.load(std::memory_order_relaxed)) {
+                        primaryRing_.push(stereoOut.data(), framesAvailable);
+                    }
+                    if (monitorActive_.load(std::memory_order_relaxed)) {
+                        monitorRing_.push(stereoOut.data(), framesAvailable);
+                    }
+                    pktHr = captureClient->GetNextPacketSize(&packetLength);
+                    if (FAILED(pktHr)) {
+                        deviceLost = true;
+                        break;
+                    }
                 }
             }
+            client->Stop();
         }
-        client->Stop();
+
+        safeRelease(captureClient);
+        safeRelease(client);
+        safeRelease(device);
+
+        // If stopped intentionally, exit immediately; otherwise wait 600ms (checking every 50ms) and auto-reconnect!
+        for (int waitStep = 0; waitStep < 12 && !stopRequested_.load(std::memory_order_acquire); ++waitStep) {
+            Sleep(50);
+        }
     }
 
     if (eventHandle) CloseHandle(eventHandle);
-    safeRelease(captureClient);
-    safeRelease(client);
-    safeRelease(device);
     safeRelease(enumerator);
     if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
     CoUninitialize();
@@ -347,136 +374,155 @@ void WasapiRouter::renderLoop(std::wstring deviceId, StereoRingBuffer& ring, std
 
     DWORD taskIndex = 0;
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
-
-    IMMDeviceEnumerator* enumerator = nullptr;
-    IMMDevice* device = nullptr;
-    IAudioClient* client = nullptr;
-    IAudioRenderClient* renderClient = nullptr;
     HANDLE eventHandle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
 
-    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
-                                  __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-    if (SUCCEEDED(hr) && enumerator) {
-        device = getDeviceByIdOrDefault(enumerator, deviceId, eRender);
-    }
-    if (device) {
-        hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
-    }
+    IMMDeviceEnumerator* enumerator = nullptr;
+    CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                     __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
 
-    WORD channels = 2;
-    WAVEFORMATEXTENSIBLE wf = makeFloat48kFormat(channels);
-    UINT32 bufferFrameCount = 0;
+    // Auto-reconnect supervision loop: seamlessly recovers when USB DAC / Bluetooth headset reconnects or switches sample rate!
+    while (!stopFlag.load(std::memory_order_acquire) && !stopRequested_.load(std::memory_order_acquire)) {
+        IMMDevice* device = nullptr;
+        IAudioClient* client = nullptr;
+        IAudioRenderClient* renderClient = nullptr;
 
-    if (client) {
-        const REFERENCE_TIME bufferDuration = 400000; // 40 ms shared buffer
-        DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
-                      AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
-                      AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
-        hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, bufferDuration, 0,
-                                reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
-        if (FAILED(hr)) {
-            channels = 1;
-            wf = makeFloat48kFormat(channels);
+        HRESULT hr = E_FAIL;
+        if (enumerator) {
+            device = getDeviceByIdOrDefault(enumerator, deviceId, eRender);
+        }
+        if (device) {
+            hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
+        }
+
+        WORD channels = 2;
+        WAVEFORMATEXTENSIBLE wf = makeFloat48kFormat(channels);
+        UINT32 bufferFrameCount = 0;
+
+        if (SUCCEEDED(hr) && client) {
+            REFERENCE_TIME defPeriod = 100000;
+            REFERENCE_TIME minPeriod = 100000;
+            client->GetDevicePeriod(&defPeriod, &minPeriod);
+            const REFERENCE_TIME bufferDuration = std::clamp<REFERENCE_TIME>(defPeriod * 2, 200000, 300000);
+            DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                          AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                          AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
             hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, bufferDuration, 0,
                                     reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
+            if (FAILED(hr)) {
+                channels = 1;
+                wf = makeFloat48kFormat(channels);
+                hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, bufferDuration, 0,
+                                        reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
+            }
         }
-    }
 
-    if (SUCCEEDED(hr) && client && eventHandle) {
-        hr = client->SetEventHandle(eventHandle);
-    }
-    if (SUCCEEDED(hr) && client) {
-        hr = client->GetBufferSize(&bufferFrameCount);
-    }
-    if (SUCCEEDED(hr) && client) {
-        hr = client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient));
-    }
-
-    if (SUCCEEDED(hr) && renderClient && bufferFrameCount > 0) {
-        BYTE* data = nullptr;
-        if (SUCCEEDED(renderClient->GetBuffer(bufferFrameCount, &data))) {
-            renderClient->ReleaseBuffer(bufferFrameCount, AUDCLNT_BUFFERFLAGS_SILENT);
+        if (SUCCEEDED(hr) && client && eventHandle) {
+            ResetEvent(eventHandle);
+            hr = client->SetEventHandle(eventHandle);
         }
-        hr = client->Start();
-    }
+        if (SUCCEEDED(hr) && client) {
+            hr = client->GetBufferSize(&bufferFrameCount);
+        }
+        if (SUCCEEDED(hr) && client) {
+            hr = client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient));
+        }
 
-    constexpr size_t kTargetFill = 960;      // 20 ms jitter buffer @ 48 kHz
-    constexpr size_t kLowDrift = 640;
-    constexpr size_t kHighDrift = 1440;
-    constexpr size_t kMaxFill = 3840;
-    bool prebuffering = true;
-    int fadeInSamples = 0;
-    double fracPos = 0.0;
-    float lastL = 0.0f, lastR = 0.0f;
-
-    if (SUCCEEDED(hr) && renderClient) {
-        while (!stopFlag.load(std::memory_order_acquire) && !stopRequested_.load(std::memory_order_acquire)) {
-            DWORD waitRes = WaitForSingleObject(eventHandle, 50);
-            if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) {
-                break;
-            }
-
-            UINT32 padding = 0;
-            if (FAILED(client->GetCurrentPadding(&padding))) {
-                continue;
-            }
-            UINT32 framesToWrite = (bufferFrameCount > padding) ? (bufferFrameCount - padding) : 0;
-            if (framesToWrite == 0) {
-                continue;
-            }
-
+        if (SUCCEEDED(hr) && renderClient && bufferFrameCount > 0) {
             BYTE* data = nullptr;
-            if (FAILED(renderClient->GetBuffer(framesToWrite, &data)) || !data) {
-                continue;
+            if (SUCCEEDED(renderClient->GetBuffer(bufferFrameCount, &data))) {
+                renderClient->ReleaseBuffer(bufferFrameCount, AUDCLNT_BUFFERFLAGS_SILENT);
             }
+            hr = client->Start();
+        }
 
-            float* out = reinterpret_cast<float*>(data);
-            size_t w = ring.writePos.load(std::memory_order_acquire);
-            size_t r = ring.readPos.load(std::memory_order_relaxed);
-            size_t avail = (w - r) & StereoRingBuffer::kMask;
+        const size_t kTargetFill = std::max<size_t>(1440, std::min<size_t>(2400, static_cast<size_t>(bufferFrameCount) + 480));
+        const size_t kResumeFill = std::max<size_t>(960, kTargetFill * 3 / 4);
+        const size_t kMaxFill = kTargetFill + 2400;
+        bool prebuffering = true;
+        int fadeInSamples = 0;
+        int xfadeSamples = 0;
+        float xfadeFromL = 0.0f, xfadeFromR = 0.0f;
+        double fracPos = 0.0;
+        double smoothStep = 1.0;
+        float lastL = 0.0f, lastR = 0.0f;
 
-            if (prebuffering) {
-                if (avail >= kTargetFill) {
-                    prebuffering = false;
-                    fracPos = 0.0;
-                    fadeInSamples = 64;
-                } else {
-                    std::fill(out, out + framesToWrite * channels, 0.0f);
-                    renderClient->ReleaseBuffer(framesToWrite, AUDCLNT_BUFFERFLAGS_SILENT);
+        if (SUCCEEDED(hr) && renderClient) {
+            bool deviceLost = false;
+            while (!stopFlag.load(std::memory_order_acquire) &&
+                   !stopRequested_.load(std::memory_order_acquire) && !deviceLost) {
+                DWORD waitRes = WaitForSingleObject(eventHandle, 50);
+                if (waitRes != WAIT_OBJECT_0 && waitRes != WAIT_TIMEOUT) {
+                    deviceLost = true;
+                    break;
+                }
+
+                UINT32 padding = 0;
+                HRESULT padHr = client->GetCurrentPadding(&padding);
+                if (FAILED(padHr)) {
+                    if (padHr == AUDCLNT_E_DEVICE_INVALIDATED || padHr == AUDCLNT_E_SERVICE_NOT_RUNNING ||
+                        padHr == AUDCLNT_E_ENDPOINT_CREATE_FAILED) {
+                        deviceLost = true;
+                        break;
+                    }
                     continue;
                 }
-            }
+                UINT32 framesToWrite = (bufferFrameCount > padding) ? (bufferFrameCount - padding) : 0;
+                if (framesToWrite == 0) {
+                    continue;
+                }
 
-            if (avail > kMaxFill) {
-                size_t drop = avail - kTargetFill;
-                r = (r + drop) & StereoRingBuffer::kMask;
-                avail -= drop;
-                fracPos = 0.0;
-            }
+                BYTE* data = nullptr;
+                HRESULT bufHr = renderClient->GetBuffer(framesToWrite, &data);
+                if (FAILED(bufHr) || !data) {
+                    if (bufHr == AUDCLNT_E_DEVICE_INVALIDATED || bufHr == AUDCLNT_E_SERVICE_NOT_RUNNING) {
+                        deviceLost = true;
+                        break;
+                    }
+                    continue;
+                }
 
-            double step = 1.0;
-            if (avail < kLowDrift) {
-                step = 0.9992;
-            } else if (avail > kHighDrift) {
-                step = 1.0008;
-            }
+                float* out = reinterpret_cast<float*>(data);
+                size_t w = ring.writePos.load(std::memory_order_acquire);
+                size_t r = ring.readPos.load(std::memory_order_relaxed);
+                size_t avail = (w - r) & StereoRingBuffer::kMask;
 
-            for (UINT32 i = 0; i < framesToWrite; ++i) {
-                float sL = 0.0f, sR = 0.0f;
-                if (!prebuffering && avail >= 2) {
-                    if (step == 1.0 && fracPos == 0.0) {
-                        sL = ring.data[r * 2];
-                        sR = ring.data[r * 2 + 1];
-                        r = (r + 1) & StereoRingBuffer::kMask;
-                        --avail;
+                if (prebuffering) {
+                    if (avail >= kResumeFill) {
+                        prebuffering = false;
+                        fracPos = 0.0;
+                        smoothStep = 1.0;
+                        fadeInSamples = 192; // 4ms click-free fade-in
                     } else {
+                        std::fill(out, out + framesToWrite * channels, 0.0f);
+                        renderClient->ReleaseBuffer(framesToWrite, AUDCLNT_BUFFERFLAGS_SILENT);
+                        continue;
+                    }
+                }
+
+                if (avail > kMaxFill) {
+                    size_t drop = avail - kTargetFill;
+                    xfadeFromL = lastL;
+                    xfadeFromR = lastR;
+                    xfadeSamples = 128;
+                    r = (r + drop) & StereoRingBuffer::kMask;
+                    avail -= drop;
+                    fracPos = 0.0;
+                }
+
+                const double fillErr = static_cast<double>(avail) - static_cast<double>(kTargetFill);
+                const double targetStep = std::clamp(1.0 + fillErr * 0.000004, 0.996, 1.004);
+                smoothStep += 0.08 * (targetStep - smoothStep);
+
+                for (UINT32 i = 0; i < framesToWrite; ++i) {
+                    float sL = 0.0f, sR = 0.0f;
+                    if (!prebuffering && avail >= 2) {
                         size_t i0 = r * 2;
                         size_t i1 = ((r + 1) & StereoRingBuffer::kMask) * 2;
                         float f = static_cast<float>(fracPos);
                         sL = ring.data[i0] + f * (ring.data[i1] - ring.data[i0]);
                         sR = ring.data[i0 + 1] + f * (ring.data[i1 + 1] - ring.data[i0 + 1]);
 
-                        fracPos += step;
+                        fracPos += smoothStep;
                         int adv = static_cast<int>(fracPos);
                         if (adv > 0) {
                             fracPos -= static_cast<double>(adv);
@@ -489,46 +535,63 @@ void WasapiRouter::renderLoop(std::wstring deviceId, StereoRingBuffer& ring, std
                                 avail -= static_cast<size_t>(adv);
                             }
                         }
+
+                        if (fadeInSamples > 0) {
+                            float env = static_cast<float>(192 - fadeInSamples) / 192.0f;
+                            sL *= env;
+                            sR *= env;
+                            --fadeInSamples;
+                        }
+                        if (xfadeSamples > 0) {
+                            float t = static_cast<float>(128 - xfadeSamples) / 128.0f;
+                            sL = xfadeFromL * (1.0f - t) + sL * t;
+                            sR = xfadeFromR * (1.0f - t) + sR * t;
+                            --xfadeSamples;
+                        }
+                        lastL = sL;
+                        lastR = sR;
+                    } else {
+                        prebuffering = true;
+                        fracPos = 0.0;
+                        lastL *= 0.985f;
+                        lastR *= 0.985f;
+                        if (std::fabs(lastL) < 1e-6f) lastL = 0.0f;
+                        if (std::fabs(lastR) < 1e-6f) lastR = 0.0f;
+                        sL = lastL;
+                        sR = lastR;
                     }
 
-                    if (fadeInSamples > 0) {
-                        float env = static_cast<float>(64 - fadeInSamples) / 64.0f;
-                        sL *= env;
-                        sR *= env;
-                        --fadeInSamples;
+                    if (channels == 1) {
+                        out[i] = 0.5f * (sL + sR);
+                    } else {
+                        out[i * 2] = sL;
+                        out[i * 2 + 1] = sR;
                     }
-                    lastL = sL;
-                    lastR = sR;
-                } else {
-                    prebuffering = true;
-                    fracPos = 0.0;
-                    lastL *= 0.85f;
-                    lastR *= 0.85f;
-                    sL = lastL;
-                    sR = lastR;
                 }
 
-                if (channels == 1) {
-                    out[i] = 0.5f * (sL + sR);
-                } else {
-                    out[i * 2] = sL;
-                    out[i * 2 + 1] = sR;
-                }
+                ring.readPos.store(r, std::memory_order_release);
+                renderClient->ReleaseBuffer(framesToWrite, 0);
             }
-
-            ring.readPos.store(r, std::memory_order_release);
-            renderClient->ReleaseBuffer(framesToWrite, 0);
+            client->Stop();
         }
-        client->Stop();
+
+        safeRelease(renderClient);
+        safeRelease(client);
+        safeRelease(device);
+        ring.clear();
+
+        // Wait 600ms (checking stop flags every 50ms) before attempting seamless device reconnection
+        for (int waitStep = 0; waitStep < 12 &&
+             !stopFlag.load(std::memory_order_acquire) &&
+             !stopRequested_.load(std::memory_order_acquire); ++waitStep) {
+            Sleep(50);
+        }
     }
 
     if (eventHandle) CloseHandle(eventHandle);
-    safeRelease(renderClient);
-    safeRelease(client);
-    safeRelease(device);
     safeRelease(enumerator);
     if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
     CoUninitialize();
 }
 
-} // namespace audiohub
+} // namespace klara

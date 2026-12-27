@@ -10,7 +10,7 @@
 
 struct DenoiseState;
 
-namespace audiohub {
+namespace klara {
 
 enum class AiDenoiseEngine : int {
     DeepFilterNet3 = 0, // Pro 48kHz DeepFilterNet3 (via deep_filter_ladspa.dll)
@@ -19,13 +19,12 @@ enum class AiDenoiseEngine : int {
 
 enum class FunVoiceMode : int {
     Off = 0,
-    WalkieTalkie = 1,
-    DeepUncle = 2,
-    DemonBass = 3,
-    LightFemale = 4,
-    Chipmunk = 5,
-    CyberRobot = 6,
-    Megaphone = 7
+    ScreamDuck = 1,
+    WalkieTalkie = 2,
+    DeepUncle = 3,
+    DemonBass = 4,
+    LightFemale = 5,
+    Chipmunk = 6
 };
 
 enum class CalibPhase : int {
@@ -47,6 +46,7 @@ struct DspParams {
 
     // Studio Voice Color & FX
     std::atomic<bool>  voiceFxEnabled{true};
+    std::atomic<bool>  headsetMicMode{false};    // Dedicated gaming boom-mic bandwidth voicing (Headset preset)
     std::atomic<float> colorX{-0.35f};           // -1.0 (Warm Lo) .. +1.0 (Crisp Hi)
     std::atomic<float> colorY{-0.25f};           // -1.0 (Dry) .. +1.0 (Studio Plate Reverb)
     std::atomic<float> warmthAmount{0.35f};      // 0.0 - 1.0 Tube even-harmonic warmth
@@ -56,6 +56,7 @@ struct DspParams {
     // Fun Voice Effects (<100KB RAM, 0% CPU when Off)
     std::atomic<int>   funVoiceMode{static_cast<int>(FunVoiceMode::Off)};
     std::atomic<float> funVoiceAmount{0.70f};    // 0.0 - 1.0 effect intensity / pitch scale
+    std::atomic<float> screamThreshDb{-16.0f};   // -32 dB .. -4 dB manual trigger threshold for ScreamDuck
 
     // 2-Step Guided Calibration Commands
     std::atomic<bool>  calibStartRequested{false};
@@ -71,6 +72,8 @@ struct DspTelemetry {
     std::atomic<bool>  deepFilterActive{false};
     std::atomic<bool>  silenceSleeping{false};
     std::atomic<bool>  gameEcoActive{false};
+    std::atomic<float> screamLevelDb{-60.0f};
+    std::atomic<bool>  screamActive{false};
 
     // Compact 64-point real-time waveform scope for UI visualization
     static constexpr int kScopeSize = 64;
@@ -95,8 +98,8 @@ class DspEngine {
 public:
     static constexpr int kSampleRate = 48000;
     static constexpr int kRnnFrameSize = 480; // Exact 10ms @ 48 kHz
-    static constexpr int kDrFftSize = 512;    // Room De-Reverb STFT size
-    static constexpr int kDrHopSize = 128;    // 75% overlap (2.67ms hop)
+    static constexpr int kDrFftSize = 1024;   // Long-window Room De-Reverb STFT (46.9 Hz bin resolution)
+    static constexpr int kDrHopSize = 256;    // 75% overlap (5.33ms hop)
     static constexpr int kDrBins = kDrFftSize / 2 + 1;
 
     DspEngine();
@@ -106,6 +109,7 @@ public:
     DspEngine& operator=(const DspEngine&) = delete;
 
     void reset();
+    void warmupEngine();
     void releaseHeavyResources();
 
     void processBlock(const float* inputMono, float* outStereo, int numSamples);
@@ -175,10 +179,12 @@ private:
     void processDereverbFrame(float amount);
     float processFunVoiceEffect(float x, FunVoiceMode mode, float amount);
     float processDualTapPitch(float x, float ratio, double winLenSamples = 960.0);
+    float processWsolaPitchUp(float x, float ratio, int grainLen = 960);
     static void fftRadix2(std::array<std::complex<float>, kDrFftSize>& data, bool inverse);
 
-    void updateVoiceEqCoeffs(float colorX, float colorY);
+    void updateVoiceEqCoeffs(float colorX, float colorY, bool headsetMode);
     static void setHighPass(Biquad& bq, float fc, float q);
+    static void setLowPass(Biquad& bq, float fc, float q);
     static void setBandPass(Biquad& bq, float fc, float q);
     static void setLowShelf(Biquad& bq, float fc, float gainDb);
     static void setHighShelf(Biquad& bq, float fc, float gainDb);
@@ -220,14 +226,27 @@ private:
     int calibPauseTailCount_ = 0;
     int calibFramesSinceVoice_ = 999;
 
-    // Dual-Threshold Hysteresis VAD Gate + Silence Auto-Sleep
+    // Dual-Threshold Hysteresis VAD Gate + Sub-Band Click Suppressor + Silence Auto-Sleep
     bool gateStateOpen_ = false;
     float gateGain_ = 1.0f;
     int gateHoldSamples_ = 0;
+    int vadConsecSpeech_ = 0;
+    float lastFrameRawRms_ = 0.0f;
     int silentSamples_ = 0;
 
-    // Room De-Reverb (Late-Reverberation Suppressor)
-    static constexpr int kDrDelayFrames = 12;
+    // Zero-latency sub-band (>1.1 kHz) impulsive keyboard & mouse click suppressor (active EVEN while talking!)
+    float clickLpState_ = 0.0f;
+    float clickLowEnv_ = 0.0f;
+    float clickFastEnv_ = 0.0f;
+    float clickSlowEnv_ = 0.002f;
+    float clickGainSmooth_ = 1.0f;
+
+    // Speech-only gentle Auto-Leveler (bridges far speech -31 dBFS vs close speech -17 dBFS without lifting noise)
+    float autoLevelEnv_ = 0.06f;
+    float autoLevelGain_ = 1.0f;
+
+    // Room De-Reverb (Multi-Band Long-Window Late-Reverberation Suppressor: covers 27-300ms bare living-room tails)
+    static constexpr int kDrDelayFrames = 56;
     std::array<float, kDrFftSize> drWindow_{};
     std::array<float, kDrFftSize> drInRing_{};
     std::array<float, kDrFftSize> drOutAccum_{};
@@ -237,6 +256,7 @@ private:
     int drHistIdx_ = 0;
     std::array<float, kDrBins> drLateRev_{};
     std::array<float, kDrBins> drPrevGain_{};
+    std::array<float, kDrBins> drPrevCurP_{};
 
     // Vocal Chain Filters: HPF, 3-band Voice Color EQ, De-Esser sidechain, Reverb HPF
     Biquad hpf_;
@@ -247,6 +267,7 @@ private:
     Biquad revHpf_;
     float lastColorX_ = -999.0f;
     float lastColorY_ = -999.0f;
+    bool lastHeadsetMode_ = false;
 
     // Tube Warmth 1-pole low-mid split + DC blocker
     float warmthLpState_ = 0.0f;
@@ -263,6 +284,11 @@ private:
     std::array<float, kFunBufSize> funPitchBuf_{};
     int funPitchWrite_ = 0;
     double funPitchPhase_ = 0.0;
+    double wsolaPosA_ = 0.0;
+    double wsolaPosB_ = 0.0;
+    double wsolaPhaseA_ = 0.0;
+    double wsolaPhaseB_ = 0.5;
+    bool wsolaInit_ = false;
     std::array<float, kFunBufSize> funEchoBuf_{};
     int funEchoWrite_ = 0;
     double funModPhase_ = 0.0;
@@ -273,6 +299,19 @@ private:
     Biquad funFilter4_;
     float funInEnv_ = 0.0f;
     float funOutEnv_ = 0.0f;
+    float screamBroadEnv_ = 0.0f;
+    float screamLoEnv_ = 0.0f;
+    float screamHiEnv_ = 0.0f;
+    float screamNormPeakEnv_ = 0.095f;
+    float screamDuckGain_ = 1.0f;
+    float screamMuffleMix_ = 0.0f;
+    float screamBypassMix_ = 0.0f;
+    int screamSilenceSamples_ = 0;
+    int screamConfirmSamples_ = 0;
+    int screamHoldSamples_ = 0;
+    bool screamTriggered_ = false;
+    Biquad screamLoBp_;
+    Biquad screamDetectBp_;
     int lastFunMode_ = -1;
 
     // Stereo Studio Plate Reverb
@@ -285,4 +324,4 @@ private:
     std::array<AllpassFilter, 2> apR_{};
 };
 
-} // namespace audiohub
+} // namespace klara

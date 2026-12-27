@@ -1,5 +1,7 @@
 #include "klara_apo_dsp.h"
 
+#include <windows.h>
+
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -336,21 +338,10 @@ void KlaraEqDsp::computeBank(const ParsedEqConfig& cfg, double sampleRate, Biqua
     outBank.bypass = (count == 0 && std::fabs(outBank.preampDb) < 1e-4);
 }
 
-bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
+bool KlaraEqDsp::loadFromText(const std::string& text) {
+    if (text.empty()) return false;
     ParsedEqConfig cfg{};
-    if (filePath && filePath[0] != L'\0') {
-        std::ifstream in(filePath, std::ios::binary);
-        if (in.is_open()) {
-            std::ostringstream ss;
-            ss << in.rdbuf();
-            parseEqText(ss.str(), cfg);
-        } else {
-            cfg.bypass = true;
-        }
-    } else {
-        cfg.bypass = true;
-    }
-
+    parseEqText(text, cfg);
     lastParsed_ = cfg;
 
     BiquadBank newBank{};
@@ -366,6 +357,38 @@ bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
     publishedPreampDb_.store(newBank.preampDb, std::memory_order_relaxed);
     publishedBypass_.store(newBank.bypass, std::memory_order_relaxed);
     return true;
+}
+
+bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
+    if (!filePath || filePath[0] == L'\0') return false;
+
+    // Open with FILE_SHARE_DELETE so atomic MoveFileExW from Klara.exe NEVER suffers ERROR_SHARING_VIOLATION!
+    HANDLE hFile = CreateFileW(
+        filePath, GENERIC_READ,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (hFile == INVALID_HANDLE_VALUE) {
+        return false; // Transient lock or missing file: NEVER silently force bypass=1!
+    }
+
+    LARGE_INTEGER sz{};
+    std::string buf;
+    if (GetFileSizeEx(hFile, &sz) && sz.QuadPart > 0 && sz.QuadPart < 262144) {
+        buf.resize(static_cast<size_t>(sz.QuadPart));
+        DWORD bytesRead = 0;
+        if (!ReadFile(hFile, buf.data(), static_cast<DWORD>(buf.size()), &bytesRead, nullptr) || bytesRead == 0) {
+            buf.clear();
+        } else {
+            buf.resize(bytesRead);
+        }
+    }
+    CloseHandle(hFile);
+
+    // Reject empty or half-written files without corrupting current live DSP bank!
+    if (buf.empty() || buf.back() != '\n') {
+        return false;
+    }
+    return loadFromText(buf);
 }
 
 void KlaraEqDsp::processBankFrame(const BiquadBank& bank,

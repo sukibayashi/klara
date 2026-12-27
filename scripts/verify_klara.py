@@ -1,0 +1,496 @@
+#!/usr/bin/env python3
+"""
+Klara Automated Anti-Regression Gatekeeper (scripts/verify_klara.py)
+Encodes all historical Klara engineering, i18n, glyph, UI layout, and release guardrails
+into a single fast (<2s) hard-fail verification script.
+"""
+import glob
+import os
+import re
+import sys
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ERRORS = []
+WARNINGS = []
+
+
+def fail(cat, msg):
+    ERRORS.append(f"[FAIL][{cat}] {msg}")
+
+
+def warn(cat, msg):
+    WARNINGS.append(f"[WARN][{cat}] {msg}")
+
+
+def ok(cat, msg):
+    print(f"[PASS][{cat}] {msg}")
+
+
+def read_utf8(path):
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def check_i18n_and_glyphs():
+    src_files = sorted(
+        glob.glob(os.path.join(REPO, "src", "*.*"))
+        + glob.glob(os.path.join(REPO, "apo", "*.*"))
+    )
+    i18n_path = os.path.join(REPO, "src", "i18n.cpp")
+    i18n_txt = read_utf8(i18n_path)
+
+    row_pat = re.compile(
+        r'\{\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\}',
+        re.S,
+    )
+    rows = row_pat.findall(i18n_txt)
+    if len(rows) < 350:
+        fail("i18n", f"Expected >=350 i18n rows in src/i18n.cpp, found {len(rows)}")
+
+    zh_map = {}
+    dups = []
+    empty_cols = []
+    ko_han = []
+    for idx, (cn, tw, ja, ko) in enumerate(rows):
+        if cn in zh_map:
+            dups.append(cn)
+        zh_map[cn] = (tw, ja, ko)
+        if not all([cn, tw, ja, ko]):
+            empty_cols.append((idx, cn))
+        if re.search(r"[\u4e00-\u9fff]", ko):
+            ko_han.append((cn, ko))
+
+    if dups:
+        fail("i18n", f"Duplicate cn keys ({len(dups)}): {dups[:5]}")
+    if empty_cols:
+        fail("i18n", f"Empty translation columns ({len(empty_cols)}): {empty_cols[:5]}")
+    if ko_han:
+        fail("i18n", f"Korean rows containing Han characters ({len(ko_han)}): {ko_han[:5]}")
+
+    call_pat = re.compile(
+        r'\b(?:L|tr|trW)\s*\(\s*(?:[^,()"]+?,\s*)?"((?:[^"\\]|\\.)*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)',
+        re.S,
+    )
+    missing = []
+    all_en = []
+    for fp in src_files:
+        if os.path.basename(fp) in ("i18n.cpp", "i18n.h"):
+            continue
+        txt = read_utf8(fp)
+        for m in call_pat.finditer(txt):
+            zh_k, en_k = m.group(1), m.group(2)
+            all_en.append(en_k)
+            if zh_k not in zh_map:
+                line_no = txt[: m.start()].count("\n") + 1
+                missing.append(f"{os.path.basename(fp)}:L{line_no} '{zh_k}'")
+    if missing:
+        fail("i18n", f"Missing i18n keys ({len(missing)}): {missing[:10]}")
+
+    # Check leaked binary `en ?` / `if (en)` checks that break zh-Hant/ja/ko
+    leaked_en = []
+    for fp in src_files:
+        if os.path.basename(fp) in ("i18n.cpp", "i18n.h"):
+            continue
+        for i, line in enumerate(read_utf8(fp).splitlines(), 1):
+            if re.search(r"\ben\s*\?", line) or re.search(r"\bif\s*\(\s*!?\s*en\b", line):
+                leaked_en.append(f"{os.path.basename(fp)}:L{i}: {line.strip()[:80]}")
+    if leaked_en:
+        fail("i18n", f"Leaked binary `en` branches ({len(leaked_en)}): {leaked_en[:5]}")
+
+    # Glyph safety across ui_glyphs.h + Big5 + GB2312 + Shift-JIS + EUC-KR
+    ui_g_txt = read_utf8(os.path.join(REPO, "src", "ui_glyphs.h"))
+    extra = set()
+    for s in re.findall(r'"((?:[^"\\]|\\.)*)"', ui_g_txt):
+        extra.update(s)
+
+    def covered_basic(ch):
+        cp = ord(ch)
+        if 0x20 <= cp <= 0xFF:
+            return True
+        if 0x3000 <= cp <= 0x303F or 0xFF00 <= cp <= 0xFFEF:
+            return True
+        if 0x4E00 <= cp <= 0x9FFF:
+            return True
+        if 0x3040 <= cp <= 0x30FF or 0x31F0 <= cp <= 0x31FF:
+            return True
+        if 0xAC00 <= cp <= 0xD7AF or 0x1100 <= cp <= 0x11FF or 0x3130 <= cp <= 0x318F:
+            return True
+        return ch in extra
+
+    uncovered_syms = set()
+    tw_oob = set()
+    cn_oob = set()
+    ja_oob = set()
+    ko_oob = set()
+
+    for cn, tw, ja, ko in rows:
+        for s in (cn, tw, ja, ko):
+            for ch in s.replace("\\n", "\n").replace('\\"', '"'):
+                if ch in "\n\r\t":
+                    continue
+                if not covered_basic(ch):
+                    uncovered_syms.add(ch)
+        for ch in tw:
+            if 0x4E00 <= ord(ch) <= 0x9FFF and ch not in extra:
+                try:
+                    b1 = ch.encode("cp950")[0]
+                    if not (0xA4 <= b1 <= 0xC6):
+                        tw_oob.add(ch)
+                except UnicodeEncodeError:
+                    tw_oob.add(ch)
+        for ch in cn:
+            if 0x4E00 <= ord(ch) <= 0x9FFF and ch not in extra:
+                try:
+                    b1 = ch.encode("gb2312")[0]
+                    if not (0xB0 <= b1 <= 0xD7):
+                        cn_oob.add(ch)
+                except UnicodeEncodeError:
+                    cn_oob.add(ch)
+        for ch in ja:
+            if 0x4E00 <= ord(ch) <= 0x9FFF and ch not in extra:
+                try:
+                    ch.encode("shift_jis")
+                except UnicodeEncodeError:
+                    ja_oob.add(ch)
+        for ch in ko:
+            if 0xAC00 <= ord(ch) <= 0xD7AF and ch not in extra:
+                try:
+                    ch.encode("euc-kr")
+                except UnicodeEncodeError:
+                    ko_oob.add(ch)
+
+    for s in all_en:
+        for ch in s.replace("\\n", "\n").replace('\\"', '"'):
+            if ch not in "\n\r\t" and not covered_basic(ch):
+                uncovered_syms.add(ch)
+
+    if uncovered_syms:
+        fail("glyphs", f"Uncovered symbols missing from ui_glyphs.h: {sorted(uncovered_syms)}")
+    if tw_oob:
+        fail("glyphs", f"ZhTW chars outside Big5 Common & ui_glyphs.h: {sorted(tw_oob)}")
+    if cn_oob:
+        fail("glyphs", f"ZhCN chars outside GB2312 L1 & ui_glyphs.h: {sorted(cn_oob)}")
+    if ja_oob:
+        fail("glyphs", f"JaJP Kanji outside Shift-JIS & ui_glyphs.h: {sorted(ja_oob)}")
+    if ko_oob:
+        fail("glyphs", f"KoKR Hangul outside EUC-KR & ui_glyphs.h: {sorted(ko_oob)}")
+
+    if not any(e.startswith("[FAIL][i18n]") or e.startswith("[FAIL][glyphs]") for e in ERRORS):
+        ok("i18n/glyphs", f"{len(rows)} rows verified across 5 scripts: 0 missing, 0 leaks, 0 uncovered glyphs")
+
+
+def check_tray_app_safety():
+    tray_path = os.path.join(REPO, "src", "tray_app.cpp")
+    tray_h = read_utf8(os.path.join(REPO, "src", "tray_app.h"))
+    txt = read_utf8(tray_path)
+    lines = txt.splitlines()
+
+    # 1. Check PushFont/PopFont, PushStyleVar/PopStyleVar, PushStyleColor/PopStyleColor balance per draw* function
+    funcs = []
+    for i, l in enumerate(lines, 1):
+        m = re.match(r"^(?:void|bool)\s+TrayApp::(draw\w+)\s*\(", l)
+        if m:
+            funcs.append((i, m.group(1)))
+
+    imbalances = []
+    for idx, (start, name) in enumerate(funcs):
+        end = funcs[idx + 1][0] - 1 if idx + 1 < len(funcs) else len(lines)
+        body = "\n".join(lines[start - 1 : end])
+        pf, ppf = body.count("PushFont("), body.count("PopFont(")
+        psv = len(re.findall(r"PushStyleVar\(", body))
+        ppsv = sum(int(x.strip()) if x.strip().isdigit() else 1 for x in re.findall(r"PopStyleVar\(([^)]*)\)", body))
+        psc = len(re.findall(r"PushStyleColor\(", body))
+        ppsc = sum(int(x.strip()) if x.strip().isdigit() else 1 for x in re.findall(r"PopStyleColor\(([^)]*)\)", body))
+        if pf != ppf or psv != ppsv or psc != ppsc:
+            imbalances.append(f"{name} (Font {pf}/{ppf}, Var {psv}/{ppsv}, Col {psc}/{ppsc})")
+    if imbalances:
+        fail("imgui-stack", f"Push/Pop mismatch in: {imbalances}")
+    else:
+        ok("imgui-stack", f"All {len(funcs)} draw* functions have 100% balanced Font/StyleVar/StyleColor stacks")
+
+    # 2. Check UTF-8 buffer truncation safety: any char buf[N] with N < 96 used in snprintf with L( or tr(
+    small_bufs = []
+    for i, l in enumerate(lines, 1):
+        m = re.search(r"\bchar\s+(\w+)\[(\d+)\]", l)
+        if m:
+            bname, bsz = m.group(1), int(m.group(2))
+            if bsz < 96:
+                window = "\n".join(lines[i - 1 : min(len(lines), i + 10)])
+                if re.search(rf"snprintf\s*\(\s*{re.escape(bname)}\b[^;]*\b(?:L|tr)\s*\(", window):
+                    small_bufs.append(f"L{i}: char {bname}[{bsz}]")
+    if small_bufs:
+        fail("utf8-buf", f"Small char buffers (<96B) used with localized snprintf: {small_bufs}")
+    else:
+        ok("utf8-buf", "All localized snprintf char buffers are >= 96 bytes (zero UTF-8 mid-char truncation risk)")
+
+    # 3. Regression defaults guard
+    if "bool autoEqAlsoGenGame_ = false;" not in tray_h:
+        fail("defaults", "autoEqAlsoGenGame_ must default to false")
+    if "bool hearingAlsoGenGame_ = false;" not in tray_h:
+        fail("defaults", "hearingAlsoGenGame_ must default to false")
+
+    # 4. Canonical EQ preset ordering guard
+    eq_eng = read_utf8(os.path.join(REPO, "src", "eq_engine.cpp"))
+    for p in ["klara_normal.txt", "klara_normal_beat.txt", "klara_game_balanced.txt", "klara_game_footstep.txt", "klara_game_apex.txt", "klara_game_overwatch.txt"]:
+        if p not in eq_eng:
+            fail("eq-order", f"Missing canonical preset rank '{p}' in src/eq_engine.cpp")
+
+    # 5. Double-click disabled on tray icon guard
+    if "WM_LBUTTONDBLCLK" not in txt:
+        fail("tray", "WM_LBUTTONDBLCLK explicit no-op guard missing in tray_app.cpp")
+
+    # 6. 2D Voice Pad bidirectional linkage contract (dragging right sliders must smoothly glide left 2D dot)
+    if "syncVoicePadFromSliders" not in txt:
+        fail("voice-pad", "Missing bidirectional helper 'syncVoicePadFromSliders' in src/tray_app.cpp")
+    else:
+        for sl_id, call_pat in [
+            ("##SlWarm", r"##SlWarm.*?syncVoicePadFromSliders\s*\(\s*true\s*,\s*false\s*\)"),
+            ("##SlDeEss", r"##SlDeEss.*?syncVoicePadFromSliders\s*\(\s*true\s*,\s*false\s*\)"),
+            ("##SlComp", r"##SlComp.*?syncVoicePadFromSliders\s*\(\s*false\s*,\s*true\s*\)"),
+        ]:
+            if not re.search(call_pat, txt, re.S):
+                fail("voice-pad", f"Right-side slider '{sl_id}' no longer syncs back to 2D Voice Pad via syncVoicePadFromSliders")
+
+    # 7. About modal unified [Author + 8px + Description] vertical centering contract
+    m_about = re.search(r"void\s+TrayApp::drawAboutModal\s*\(\)(.*?)\nvoid\s+TrayApp::", txt, re.S)
+    if not m_about:
+        fail("about-modal", "Could not locate TrayApp::drawAboutModal() in src/tray_app.cpp")
+    else:
+        about_body = m_about.group(1)
+        if "measureWrappedTextCjkHeight" not in about_body or "aboutTotalBlockH" not in about_body or "aboutBlockY" not in about_body:
+            fail("about-modal", "drawAboutModal() must vertically center unified [Author + 8px + Description] block using measureWrappedTextCjkHeight")
+
+    # 8. HiDPI Taskbar / Alt+Tab icon contract (ICON_BIG must use dedicated >= 128px currentBigIcon_, never upscaled 32px)
+    if "currentBigIcon_" not in txt or "buildStatusIcon(vis, sysMicMuted_, 128)" not in txt or "WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(currentBigIcon_)" not in txt:
+        fail("hidpi-icon", "addOrUpdateTrayIcon() must build a dedicated 128px currentBigIcon_ for WM_SETICON/ICON_BIG so Taskbar & Alt+Tab stay crisp on 4K/200% DPI")
+
+    if not any(
+        e.startswith(prefix)
+        for e in ERRORS
+        for prefix in ("[FAIL][defaults]", "[FAIL][eq-order]", "[FAIL][tray]", "[FAIL][voice-pad]", "[FAIL][about-modal]", "[FAIL][hidpi-icon]")
+    ):
+        ok("behavior", "Defaults (false), 6-preset order, tray guard, 2D pad bidirectional sync, About centering & HiDPI icons verified")
+
+
+def check_versions_docs_and_release():
+    # 1. Version consistency across updater.h and 3 .rc files
+    upd_txt = read_utf8(os.path.join(REPO, "src", "updater.h"))
+    m_ver = re.search(r'kCurrentVersion\s*=\s*"(\d+\.\d+\.\d+)"', upd_txt)
+    if not m_ver:
+        fail("version", "Could not parse kCurrentVersion in src/updater.h")
+        ver = ""
+    else:
+        ver = m_ver.group(1)
+        ver_comma = ver.replace(".", ",") + ",0"
+        for rc_rel in ["src/klara.rc", "apo/klara_apo.rc", "src/uninstaller.rc"]:
+            rc_txt = read_utf8(os.path.join(REPO, rc_rel))
+            if ver not in rc_txt or ver_comma not in rc_txt:
+                fail("version", f"{rc_rel} does not match kCurrentVersion {ver} / {ver_comma}")
+        if not any(e.startswith("[FAIL][version]") for e in ERRORS):
+            ok("version", f"Version {ver} synchronized across updater.h and all 3 Win32 .rc resources")
+
+    # 2. Neutral BCP 47 naming (zero README_TW / README_JA / README_KO, zero regional flag emojis) & zero broken relative links
+    doc_files = [
+        os.path.join(REPO, "README.md"),
+        os.path.join(REPO, "README_EN.md"),
+        os.path.join(REPO, "RELEASE_NOTES.md"),
+        os.path.join(REPO, "docs", "README.zh-Hant.md"),
+        os.path.join(REPO, "docs", "README.ja.md"),
+        os.path.join(REPO, "docs", "README.ko.md"),
+        os.path.join(REPO, "docs", "index.html"),
+        os.path.join(REPO, "docs", "app.js"),
+        os.path.join(REPO, "docs", "style.css"),
+    ]
+    bad_region_refs = []
+    flag_emoji_files = []
+    broken_links = []
+    for fp in doc_files:
+        if not os.path.exists(fp):
+            fail("docs", f"Missing required doc/web file: {os.path.relpath(fp, REPO)}")
+            continue
+        t = read_utf8(fp)
+        if re.search(r"README_(?:TW|JA|KO)\.md", t):
+            bad_region_refs.append(os.path.relpath(fp, REPO))
+        if re.search(r"[\U0001F1E6-\U0001F1FF]", t):
+            flag_emoji_files.append(os.path.relpath(fp, REPO))
+        base = os.path.dirname(fp)
+        for m in re.findall(r'(?:src|href)="([^"]+\.(?:webp|png|svg|css|js|md))"', t):
+            if m.startswith("http") or m.startswith("#") or "${" in m:
+                continue
+            if not os.path.exists(os.path.normpath(os.path.join(base, m))):
+                broken_links.append(f"{os.path.relpath(fp, REPO)} -> {m}")
+        for m in re.findall(r"\]\(([^)]+\.(?:webp|png|md))\)", t):
+            if m.startswith("http") or m.startswith("#"):
+                continue
+            if not os.path.exists(os.path.normpath(os.path.join(base, m))):
+                broken_links.append(f"{os.path.relpath(fp, REPO)} -> {m}")
+
+    if bad_region_refs:
+        fail("docs", f"Legacy regional README names found in: {bad_region_refs}")
+    if flag_emoji_files:
+        fail("docs", f"Regional flag emojis (U+1F1E6..U+1F1FF) forbidden for political neutrality, found in: {flag_emoji_files}")
+    if broken_links:
+        fail("docs", f"Broken relative asset/doc links: {broken_links}")
+
+    # 3. Verify all 40 localized Light+Dark WebP assets + game-bg.webp exist
+    if not os.path.exists(os.path.join(REPO, "docs", "assets", "game-bg.webp")):
+        fail("assets", "Missing docs/assets/game-bg.webp")
+    for lang in ["en", "zh-Hans", "zh-Hant", "ja", "ko"]:
+        for img in [
+            "hero-light.webp", "hero-dark.webp",
+            "feature-flyout.webp", "feature-flyout-dark.webp",
+            "feature-autogame.webp", "feature-autogame-dark.webp",
+            "guide-vbcable.webp", "guide-vbcable-dark.webp",
+        ]:
+            p = os.path.join(REPO, "docs", "assets", lang, img)
+            if not os.path.exists(p):
+                fail("assets", f"Missing localized asset: docs/assets/{lang}/{img}")
+
+    # 3b. Website Auto Game EQ horizontal wave must track the dedicated corridor between .sec-desc & .clean-list,
+    #     run synchronized blue-in/orange-out linear pulse train (pathLength=1000), keep .li-check optically centered,
+    #     and keep top consumer-facing feature cards free of raw engineering jargon (reserved for bottom #tech-specs).
+    idx_html = read_utf8(os.path.join(REPO, "docs", "index.html"))
+    sty_css = read_utf8(os.path.join(REPO, "docs", "style.css"))
+    app_js = read_utf8(os.path.join(REPO, "docs", "app.js"))
+    if 'class="game-wave-svg" viewBox="0 0 1440 320"' not in idx_html:
+        fail("docs", "docs/index.html .game-wave-svg must use high-amplitude horizontal wave viewBox=\"0 0 1440 320\"")
+    if 'wave-pulse-in' not in idx_html or 'wave-pulse-out' not in idx_html or 'pathLength="1000"' not in idx_html or 'gradientUnits="userSpaceOnUse"' not in idx_html:
+        fail("docs", "docs/index.html must define synced wave-pulse-in & wave-pulse-out (pathLength=\"1000\" + userSpaceOnUse gradient)")
+    if "startGameWavePulse" not in app_js:
+        fail("docs", "docs/app.js must define startGameWavePulse() for synchronized blue-in/orange-out pulses with calm randomized rest intervals")
+    if "syncGameWaveChannel" not in app_js:
+        fail("docs", "docs/app.js must define syncGameWaveChannel() to center the wave cleanly between .sec-desc and .clean-list across all 5 languages")
+    m_corr = re.search(r"\.game-stage-section\s+\.clean-list\s*\{[^}]*margin-top:\s*(\d+)px", sty_css, re.S)
+    if not m_corr or int(m_corr.group(1)) < 56:
+        fail("docs", "docs/style.css .game-stage-section .clean-list must keep >= 56px top margin corridor for the horizontal audio wave")
+    m_chk = re.search(r"\.li-check\s*\{[^}]*margin-top:\s*([0-9.]+)px", sty_css, re.S)
+    if not m_chk or float(m_chk.group(1)) >= 2.5:
+        fail("docs", "docs/style.css .li-check margin-top must be < 2.5px so the bullet checkmark stays optically centered with line 1")
+
+    # Consumer-first copy check: top website features & top README highlights must stay jargon-free; geek specs live in #tech-specs / <details>
+    if 'id="tech-specs"' not in idx_html:
+        fail("docs", "docs/index.html missing collapsible bottom #tech-specs section for power users")
+    m_feat = re.search(r'<section id="features".*?<section id="flyout"', idx_html, re.S)
+    jargon_tokens = ["DeepFilterNet3", "RNNoise", "RegisterHotKey", "Direct2D", "C++20", "机械键盘", "機械鍵盤", "mechanical keyboard"]
+    if m_feat:
+        feat_txt = m_feat.group(0)
+        leaked_jargon = [tok for tok in jargon_tokens if tok in feat_txt]
+        if leaked_jargon:
+            fail("docs", f"docs/index.html top #features cards contain geek jargon (move to #tech-specs): {leaked_jargon}")
+    for rm_rel in ["README.md", "README_EN.md", "docs/README.zh-Hant.md", "docs/README.ja.md", "docs/README.ko.md"]:
+        rm_txt = read_utf8(os.path.join(REPO, rm_rel))
+        if "<details>" not in rm_txt:
+            fail("docs", f"{rm_rel} missing collapsible <details> geek tech-specs section at bottom")
+        rm_top = rm_txt.split("<details>")[0]
+        leaked_rm = [tok for tok in jargon_tokens if tok in rm_top]
+        if leaked_rm:
+            fail("docs", f"{rm_rel} top consumer section contains geek jargon (move inside <details>): {leaked_rm}")
+
+    # Verify crisp vector logo + SVG favicon, zero Chinese em-dash (——) in hero copy, zero dark hairline seam on game-stage-section, and balanced orphan-free text wrapping
+    if not os.path.exists(os.path.join(REPO, "docs", "assets", "klara-logo.svg")):
+        fail("docs", "Missing crisp vector logo docs/assets/klara-logo.svg")
+    if 'src="assets/klara-logo.svg"' not in idx_html:
+        fail("docs", "docs/index.html must use vector assets/klara-logo.svg instead of downscaled raster PNG")
+    if 'rel="icon" type="image/svg+xml" href="assets/klara-logo.svg"' not in idx_html:
+        fail("docs", "docs/index.html should provide crisp SVG favicon assets/klara-logo.svg")
+    if "——" in idx_html or "——" in app_js:
+        fail("docs", "Chinese em-dash '——' found in docs/index.html or docs/app.js (causes ugly dangling line-end dashes)")
+    if ":lang(ja)" not in sty_css or "word-break: auto-phrase;" not in sty_css or ":lang(ko)" not in sty_css or "word-break: keep-all;" not in sty_css:
+        fail("docs", "docs/style.css must define :lang(ja) { word-break: auto-phrase; } and :lang(ko) { word-break: keep-all; } to prevent mid-word breaks")
+    if ".t-gap" not in sty_css or '<span class="t-gap"></span>' not in idx_html:
+        fail("docs", "CJK two-clause display titles must use semantic <span class=\"t-gap\"></span> spacer (never collapsed narrow ASCII space)")
+    if re.search(r"\.game-stage-section\s*\{[^}]*border-top:\s*1px", sty_css, re.S):
+        fail("docs", "docs/style.css .game-stage-section must use border-top: none (no black hairline seam)")
+    if sty_css.count("text-wrap: balance;") < 3:
+        fail("docs", "docs/style.css must apply text-wrap: balance; on .hero-sub, .sec-title, and .sec-desc to prevent orphan CJK line breaks")
+
+    # Verify every CSS custom property var(--xxx) used in docs/index.html or docs/style.css is actually defined in style.css
+    defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", sty_css))
+    used_vars = set(re.findall(r"var\((--[a-zA-Z0-9_-]+)\)", sty_css + "\n" + idx_html))
+    undef_vars = sorted(used_vars - defined_vars)
+    if undef_vars:
+        fail("docs", f"Undefined CSS variables referenced in docs/: {undef_vars}")
+
+    # Verify every data-i18n key in docs/index.html exists in all 5 language blocks of docs/app.js,
+    # AND enforce Apple/Xiaomi minimal punctuation & zero em-dash across all 5 languages' display titles & heroSub
+    web_keys = sorted(set(re.findall(r'data-i18n="([^"]+)"', idx_html)))
+    display_title_keys = ["heroTitle", "featTitle", "flyTitle", "gameTitle", "vbTitle", "faqTitle", "supTitle"]
+    for lang_code in ["zh-Hans", "zh-Hant", "en", "ja", "ko"]:
+        m_blk = re.search(rf'"{re.escape(lang_code)}"\s*:\s*\{{(.*?)\n  \}}', app_js, re.S)
+        if not m_blk:
+            fail("docs", f"Missing language block '{lang_code}' in docs/app.js")
+            continue
+        blk = m_blk.group(1)
+        miss_w = [k for k in web_keys if not re.search(rf"\b{re.escape(k)}\s*:", blk)]
+        if miss_w:
+            fail("docs", f"docs/app.js '{lang_code}' missing data-i18n keys: {miss_w[:8]}")
+        for tk in display_title_keys:
+            m_val = re.search(rf"""\b{tk}\s*:\s*(?:"([^"]*)"|'([^']*)')""", blk)
+            if m_val:
+                val = m_val.group(1) if m_val.group(1) is not None else m_val.group(2)
+                if "—" in val or "——" in val:
+                    fail("docs", f"docs/app.js '{lang_code}.{tk}' contains em-dash '—': {val}")
+                if re.search(r"[。，、.,：:]$", val):
+                    fail("docs", f"docs/app.js '{lang_code}.{tk}' has trailing display punctuation: {val}")
+        m_sub = re.search(r'\bheroSub\s*:\s*"([^"]*)"', blk)
+        if m_sub:
+            sub_plain = re.sub(r"<[^>]+>", "", m_sub.group(1))
+            punct_cnt = len(re.findall(r"[，。、；：！？,.;:!?—]", sub_plain))
+            if punct_cnt > 2:
+                fail("docs", f"docs/app.js '{lang_code}.heroSub' has too many punctuation marks ({punct_cnt} > 2): {sub_plain}")
+
+    if not any(e.startswith("[FAIL][docs]") or e.startswith("[FAIL][assets]") for e in ERRORS):
+        ok("docs/assets", "All 5 BCP-47 READMEs, consumer-first copy + geek specs, synced wave pulse, optical checkmarks & 40 2x WebP assets verified")
+
+    # 4. Release ZIP & Installer strict cleanliness guard (.github/workflows/release.yml, installer/klara.iss) & .gitignore official EQ check
+    rel_yml = read_utf8(os.path.join(REPO, ".github", "workflows", "release.yml"))
+    for forbidden in ['Copy-Item "docs', 'Copy-Item "README', 'Copy-Item ".agents', 'Copy-Item "scripts']:
+        if forbidden in rel_yml:
+            fail("release", f"Forbidden non-runtime item found in release.yml: {forbidden}")
+    if "download_deepfilter.ps1" not in rel_yml:
+        fail("release", "release.yml must run scripts/download_deepfilter.ps1 to bundle DeepFilterNet3")
+    if "body_path: RELEASE_NOTES.md" not in rel_yml:
+        fail("release", "release.yml must use body_path: RELEASE_NOTES.md for 5-language release notes")
+    iss_txt = read_utf8(os.path.join(REPO, "installer", "klara.iss"))
+    if "Uninstall.exe" not in iss_txt or "{localappdata}\\Programs\\Klara" not in iss_txt:
+        fail("release", "installer/klara.iss must install to {localappdata}\\Programs\\Klara and delegate uninstall to Uninstall.exe")
+    gi_txt = read_utf8(os.path.join(REPO, ".gitignore"))
+    for p in ["Klara_Normal.txt", "Klara_Normal_Beat.txt", "Klara_Game_Balanced.txt", "Klara_Game_Footstep.txt", "Klara_Game_APEX.txt", "Klara_Game_Overwatch.txt"]:
+        if f"!eq_profiles/{p}" not in gi_txt:
+            fail("release", f"Official EQ preset missing negation rule '!eq_profiles/{p}' in .gitignore")
+        if not os.path.exists(os.path.join(REPO, "eq_profiles", p)):
+            fail("release", f"Official EQ preset missing on disk: eq_profiles/{p}")
+        if p not in iss_txt:
+            fail("release", f"Official EQ preset missing from installer/klara.iss: {p}")
+    if not any(e.startswith("[FAIL][release]") for e in ERRORS):
+        ok("release", "release.yml (Setup+Portable+DeepFilter+5-lang notes), installer/klara.iss & .gitignore verified for all 6 presets")
+
+    # 5. Clean build dir check
+    if os.path.exists(os.path.join(REPO, "build")):
+        warn("workspace", "Temporary build/ directory still exists (remove after building)")
+
+
+def main():
+    print(f"=== Klara Anti-Regression Verification ({REPO}) ===")
+    check_i18n_and_glyphs()
+    check_tray_app_safety()
+    check_versions_docs_and_release()
+
+    if WARNINGS:
+        print("\n--- WARNINGS ---")
+        for w in WARNINGS:
+            print(w)
+
+    if ERRORS:
+        print("\n--- FAILURES ---")
+        for e in ERRORS:
+            print(e)
+        print(f"\nRESULT: FAILED ({len(ERRORS)} error(s))")
+        return 1
+
+    print("\nRESULT: ALL CHECKS PASSED (0 errors)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

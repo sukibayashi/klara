@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Klara VERSION 1.4.4 LANGUAGES C CXX)
+project(Klara VERSION 1.4.5 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,14 +34,15 @@ if (MSVC)
     target_compile_options(imgui PRIVATE /O2 /W0)
 endif()
 
-# Standalone KlaraAPO.dll (Windows Audio Processing Object, zero Equalizer APO dependency, static CRT)
-add_library(KlaraAPO SHARED
+# Standalone KlaraEngine.dll (native Windows system audio engine, static CRT)
+add_library(KlaraEngine SHARED
     apo/klara_apo.cpp
     apo/klara_apo_dsp.cpp
     apo/klara_apo.def
+    apo/klara_apo.rc
 )
-target_include_directories(KlaraAPO PRIVATE apo)
-target_compile_definitions(KlaraAPO PRIVATE
+target_include_directories(KlaraEngine PRIVATE apo)
+target_compile_definitions(KlaraEngine PRIVATE
     UNICODE
     _UNICODE
     NOMINMAX
@@ -49,9 +50,9 @@ target_compile_definitions(KlaraAPO PRIVATE
     _WIN32_WINNT=0x0A00
 )
 if (MSVC)
-    target_compile_options(KlaraAPO PRIVATE /utf-8 /W3 /O2 /EHsc /MT)
+    target_compile_options(KlaraEngine PRIVATE /utf-8 /W3 /O2 /EHsc /MT)
 endif()
-target_link_libraries(KlaraAPO PRIVATE
+target_link_libraries(KlaraEngine PRIVATE
     AudioBaseProcessingObjectV140
     audioeng
     audiomediatypecrt
@@ -62,9 +63,10 @@ target_link_libraries(KlaraAPO PRIVATE
 
 add_executable(Klara WIN32
     src/main.cpp
+    src/i18n.cpp
     src/app_config.cpp
     src/eq_profile.cpp
-    src/eapo_manager.cpp
+    src/eq_engine.cpp
     src/klara_apo_installer.cpp
     src/process_monitor.cpp
     src/dsp_engine.cpp
@@ -73,7 +75,9 @@ add_executable(Klara WIN32
     src/updater.cpp
     src/autoeq_db.cpp
     src/hearing_tuner.cpp
+    src/quick_flyout.cpp
     src/tray_app.cpp
+    src/klara.rc
     src/app.manifest
 )
 
@@ -116,4 +120,29 @@ target_link_libraries(Klara PRIVATE
     dwmapi
     imm32
     winhttp
+    winmm
+    d2d1
+    dwrite
+)
+
+# Ultra-lightweight standalone uninstaller for Portable & Desktop root (~15-20 KB, zero external dependencies)
+add_executable(Uninstall WIN32
+    src/uninstaller.cpp
+    src/uninstaller.rc
+    src/app.manifest
+)
+target_compile_definitions(Uninstall PRIVATE
+    UNICODE
+    _UNICODE
+    NOMINMAX
+    WIN32_LEAN_AND_MEAN
+    _WIN32_WINNT=0x0A00
+)
+if (MSVC)
+    target_compile_options(Uninstall PRIVATE /utf-8 /W3 /Os /EHsc /MT)
+endif()
+target_link_libraries(Uninstall PRIVATE
+    user32
+    shell32
+    advapi32
 )

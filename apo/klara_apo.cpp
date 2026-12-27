@@ -21,7 +21,7 @@ namespace {
 HMODULE gModule = nullptr;
 std::atomic<long> gDllRefCount{0};
 
-// Exact match to Equalizer APO Flags = 13:
+// Standard Windows APO Flags = 13:
 // APO_FLAG_INPLACE (1) | APO_FLAG_FRAMESPERSECOND_MUST_MATCH (4) | APO_FLAG_BITSPERSAMPLE_MUST_MATCH (8)
 constexpr APO_FLAG kKlaraApoFlags = static_cast<APO_FLAG>(
     APO_FLAG_INPLACE |
@@ -461,32 +461,84 @@ private:
         }
 
         HANDLE handles[2] = {hStopEvent_, hChange};
-        FILETIME lastWrite{};
-        auto readLiveEqTimestamp = [&]() -> bool {
-            WIN32_FILE_ATTRIBUTE_DATA fad{};
-            if (!GetFileAttributesExW(klara_apo::kLiveEqPath, GetFileExInfoStandard, &fad)) {
-                return false;
+        uint64_t lastHash = 0;
+        size_t lastSize = 0;
+
+        // Open with FILE_SHARE_DELETE so atomic MoveFileExW from Klara.exe is NEVER blocked!
+        auto readCompleteLiveEq = [&](std::string& outBuf, uint64_t& outHash) -> bool {
+            HANDLE hFile = CreateFileW(
+                klara_apo::kLiveEqPath, GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (hFile == INVALID_HANDLE_VALUE) return false;
+
+            LARGE_INTEGER sz{};
+            outBuf.clear();
+            if (GetFileSizeEx(hFile, &sz) && sz.QuadPart > 0 && sz.QuadPart < 262144) {
+                outBuf.resize(static_cast<size_t>(sz.QuadPart));
+                DWORD bytesRead = 0;
+                if (!ReadFile(hFile, outBuf.data(), static_cast<DWORD>(outBuf.size()), &bytesRead, nullptr) || bytesRead == 0) {
+                    outBuf.clear();
+                } else {
+                    outBuf.resize(bytesRead);
+                }
             }
-            if (fad.ftLastWriteTime.dwLowDateTime != lastWrite.dwLowDateTime ||
-                fad.ftLastWriteTime.dwHighDateTime != lastWrite.dwHighDateTime) {
-                lastWrite = fad.ftLastWriteTime;
-                return true;
+            CloseHandle(hFile);
+
+            // Reject 0-byte or half-written file (never trigger false bypass=1!)
+            if (outBuf.empty() || outBuf.back() != '\n') return false;
+
+            uint64_t h = 14695981039346656037ull;
+            for (unsigned char c : outBuf) {
+                h ^= static_cast<uint64_t>(c);
+                h *= 1099511628211ull;
+            }
+            outHash = h;
+            return true;
+        };
+
+        auto reloadIfChanged = [&]() -> bool {
+            std::string buf;
+            uint64_t h = 0;
+            if (!readCompleteLiveEq(buf, h)) return false;
+            if (h != lastHash || buf.size() != lastSize) {
+                if (dsp_.loadFromText(buf)) {
+                    lastHash = h;
+                    lastSize = buf.size();
+                    if (locked_) writeStatusFile(true);
+                    return true;
+                }
             }
             return false;
         };
-        readLiveEqTimestamp();
+
+        // Seed initial hash from currently loaded file (if valid)
+        {
+            std::string initBuf;
+            uint64_t initHash = 0;
+            if (readCompleteLiveEq(initBuf, initHash)) {
+                lastHash = initHash;
+                lastSize = initBuf.size();
+            }
+        }
 
         while (true) {
-            DWORD w = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+            // 1000ms lightweight self-healing safety net in addition to instant FindFirstChangeNotificationW!
+            DWORD w = WaitForMultipleObjects(2, handles, FALSE, 1000);
             if (w == WAIT_OBJECT_0) break;
             if (w == WAIT_OBJECT_0 + 1) {
                 FindNextChangeNotification(hChange);
-                if (WaitForSingleObject(hStopEvent_, 8) == WAIT_OBJECT_0) break;
-
-                if (readLiveEqTimestamp()) {
-                    dsp_.loadFromFile(klara_apo::kLiveEqPath);
-                    if (locked_) writeStatusFile(true);
+                // Short backoff retries handle in-flight atomic rename (.tmp -> live_eq.txt) cleanly
+                static constexpr DWORD kBackoffsMs[4] = {6, 15, 30, 60};
+                for (DWORD delayMs : kBackoffsMs) {
+                    if (WaitForSingleObject(hStopEvent_, delayMs) == WAIT_OBJECT_0) {
+                        FindCloseChangeNotification(hChange);
+                        return;
+                    }
+                    if (reloadIfChanged()) break;
                 }
+            } else if (w == WAIT_TIMEOUT) {
+                reloadIfChanged();
             } else {
                 break;
             }

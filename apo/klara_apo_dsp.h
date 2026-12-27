@@ -64,6 +64,7 @@ public:
 
     // Called from background file watcher or LockForProcess (non-RT)
     bool loadFromFile(const wchar_t* filePath);
+    bool loadFromText(const std::string& text);
 
     // Called from APOProcess (REAL-TIME SAFE: zero locks, zero heap allocs, zero syscalls)
     void process(const float* inBuf, float* outBuf, uint32_t frameCount);

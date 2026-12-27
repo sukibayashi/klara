@@ -16,7 +16,7 @@
 #include <fstream>
 #include <sstream>
 
-namespace audiohub {
+namespace klara {
 
 namespace fs = std::filesystem;
 
@@ -594,7 +594,9 @@ KlaraApoLiveStatus KlaraApoInstaller::queryStatus() {
     std::wstring clsidKey = std::wstring(L"SOFTWARE\\Classes\\CLSID\\") + klara_apo::kClsidStr + L"\\InprocServer32";
     HKEY hKey = nullptr;
     if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, clsidKey.c_str(), 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
-        st.dllRegistered = fs::exists(klara_apo::kInstalledDllPath);
+        std::error_code ec;
+        st.dllRegistered = fs::exists(klara_apo::kInstalledDllPath, ec) ||
+                           fs::exists(klara_apo::kLegacyInstalledDllPath, ec);
         RegCloseKey(hKey);
     }
 
@@ -695,14 +697,14 @@ bool KlaraApoInstaller::runElevatedInstall(const std::wstring& endpointGuid, boo
 
     if (exitCode == 0) {
         outMessage = isEnglish
-            ? L"KlaraAPO installed! Independent EQ engine is now active (no Equalizer APO needed)."
-            : L"KlaraAPO 独立音频引擎已安装并生效！已彻底脱离 Equalizer APO 依赖。";
+            ? L"Klara Engine installed! Standalone system EQ is now active."
+            : L"Klara 音频引擎已安装并生效！独立系统调音已就绪。";
         return true;
     }
 
     outMessage = isEnglish
-        ? L"KlaraAPO installation failed. Check C:\\ProgramData\\Klara\\install.log."
-        : L"KlaraAPO 安装失败，请查看 C:\\ProgramData\\Klara\\install.log。";
+        ? L"Klara Engine installation failed. Check C:\\ProgramData\\Klara\\install.log."
+        : L"Klara 音频引擎安装失败，请查看 C:\\ProgramData\\Klara\\install.log。";
     return false;
 }
 
@@ -734,14 +736,14 @@ bool KlaraApoInstaller::runElevatedUninstall(const std::wstring& endpointGuidOrA
 
     if (exitCode == 0) {
         outMessage = isEnglish
-            ? L"KlaraAPO uninstalled and original audio device pipeline restored."
-            : L"KlaraAPO 已卸载，并已无损还原该播放设备的原始音频管线。";
+            ? L"Klara Engine uninstalled and original audio pipeline restored."
+            : L"Klara 音频引擎已卸载，并已无损还原该播放设备的原始音频管线。";
         return true;
     }
 
     outMessage = isEnglish
-        ? L"KlaraAPO uninstall failed. Check C:\\ProgramData\\Klara\\install.log."
-        : L"KlaraAPO 卸载失败，请查看 C:\\ProgramData\\Klara\\install.log。";
+        ? L"Klara Engine uninstall failed. Check C:\\ProgramData\\Klara\\install.log."
+        : L"Klara 音频引擎卸载失败，请查看 C:\\ProgramData\\Klara\\install.log。";
     return false;
 }
 
@@ -758,10 +760,14 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     fs::create_directories(klara_apo::kProgramDataDir, ec);
     fs::create_directories(klara_apo::kBackupDir, ec);
 
-    // Find source KlaraAPO.dll next to Klara.exe
-    fs::path srcDll = fs::path(ConfigStore::getExeDirectory()) / L"KlaraAPO.dll";
+    // Find source KlaraEngine.dll next to Klara.exe
+    fs::path srcDll = fs::path(ConfigStore::getExeDirectory()) / L"KlaraEngine.dll";
     if (!fs::exists(srcDll, ec)) {
-        log << L"ERROR: Source KlaraAPO.dll not found at: " << srcDll.wstring() << L"\n";
+        fs::path legacySrc = fs::path(ConfigStore::getExeDirectory()) / L"KlaraAPO.dll";
+        if (fs::exists(legacySrc, ec)) srcDll = legacySrc;
+    }
+    if (!fs::exists(srcDll, ec)) {
+        log << L"ERROR: Source KlaraEngine.dll not found at: " << srcDll.wstring() << L"\n";
         saveLog();
         return false;
     }
@@ -776,10 +782,11 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     log << L"Stopping Audiosrv and dependents...\n";
     stopAudioService(svcCtx, log);
 
-    // Clean up any legacy ProgramData DLL copy from v1.1.10/v1.2.0
+    // Clean up any legacy KlaraAPO.dll copies from earlier builds
     fs::remove(std::wstring(klara_apo::kProgramDataDir) + L"\\KlaraAPO.dll", ec);
+    fs::remove(klara_apo::kLegacyInstalledDllPath, ec);
 
-    // Copy KlaraAPO.dll to trusted read-only C:\Program Files\Klara\KlaraAPO.dll
+    // Copy KlaraEngine.dll to trusted read-only C:\Program Files\Klara\KlaraEngine.dll
     // (Inherits SYSTEM:F, Admins:F, Users:RX, ALL APPLICATION PACKAGES:RX, ALL RESTRICTED APPLICATION PACKAGES:RX)
     fs::path dstDll(klara_apo::kInstalledDllPath);
     if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
@@ -788,7 +795,7 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
         fs::remove(oldDll, ec);
         fs::rename(dstDll, oldDll, ec);
         if (!fs::copy_file(srcDll, dstDll, fs::copy_options::overwrite_existing, ec)) {
-            log << L"ERROR: Failed to copy KlaraAPO.dll to Program Files: " << ConfigStore::utf8ToWide(ec.message()) << L"\n";
+            log << L"ERROR: Failed to copy KlaraEngine.dll to Program Files: " << ConfigStore::utf8ToWide(ec.message()) << L"\n";
             startAudioService(svcCtx, log);
             saveLog();
             return false;
@@ -797,7 +804,7 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     log << L"Installed trusted DLL: " << dstDll.wstring() << L"\n";
 
     if (!registerKlaraApoComAndAudioEngine(klara_apo::kInstalledDllPath)) {
-        log << L"ERROR: Failed to register COM/APO via RegisterAPO().\n";
+        log << L"ERROR: Failed to register Klara Engine COM component.\n";
         startAudioService(svcCtx, log);
         saveLog();
         return false;
@@ -805,7 +812,7 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
 
     if (!fs::exists(klara_apo::kLiveEqPath, ec)) {
         std::ofstream f(klara_apo::kLiveEqPath, std::ios::binary | std::ios::trunc);
-        f << "# KlaraAPO Initial Live EQ\r\n";
+        f << "# Klara Engine Initial Live EQ\r\n";
     }
 
     std::wstring epKeyPath = std::wstring(kRenderRegBase) + endpointGuid;
@@ -835,7 +842,7 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     }
 
     // Smart pipeline selection:
-    // - OEM SFX/MFX endpoints (Realtek UAD / Sound Blaster): modern EFX (,7 / ,15) preserves OEM effects.
+    // - OEM SFX/MFX endpoints (onboard UAD / USB DACs): modern EFX (,7 / ,15) preserves OEM effects.
     // - USB DAC / WDM endpoints without OEM SFX/MFX (Focusrite Scarlett): universal Post-Mix GFX (,2)
     //   guarantees audiodg.exe loads KlaraAPO immediately across all Windows 10/11 builds!
     const bool hasOemSfxMfx =
@@ -904,10 +911,11 @@ bool KlaraApoInstaller::performInstallElevated(const std::wstring& endpointGuid,
     return started;
 }
 
-bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog) {
+bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog, bool wipeProgramData) {
     std::wostringstream log;
     auto saveLog = [&]() {
         outLog = log.str();
+        if (wipeProgramData) return;
         std::ofstream lf(std::wstring(klara_apo::kProgramDataDir) + L"\\install.log", std::ios::binary | std::ios::trunc);
         if (lf.is_open()) lf << ConfigStore::wideToUtf8(outLog);
     };
@@ -1002,8 +1010,15 @@ bool KlaraApoInstaller::performUninstallElevated(const std::wstring& endpointGui
     if (!stillUsed) {
         unregisterKlaraApoComAndAudioEngine();
         fs::remove(klara_apo::kInstalledDllPath, ec);
+        fs::remove(std::wstring(klara_apo::kInstalledDllPath) + L".old", ec);
+        fs::remove(klara_apo::kLegacyInstalledDllPath, ec);
+        fs::remove(std::wstring(klara_apo::kLegacyInstalledDllPath) + L".old", ec);
+        fs::remove(klara_apo::kInstallDir, ec); // Removes C:\Program Files\Klara if empty
         fs::remove(klara_apo::kStatusPath, ec);
-        log << L"Unregistered KlaraAPO COM & removed DLL.\n";
+        if (wipeProgramData) {
+            fs::remove_all(klara_apo::kProgramDataDir, ec);
+        }
+        log << L"Unregistered Klara Engine COM & removed DLL.\n";
     }
 
     log << L"Starting Audiosrv and dependents...\n";
@@ -1043,4 +1058,4 @@ bool KlaraApoInstaller::setDefaultPlaybackEndpoint(const std::wstring& fullDevic
     return SUCCEEDED(h1);
 }
 
-} // namespace audiohub
+} // namespace klara

@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 enum class EqFilterType : int {
     PK = 0, // Peaking
@@ -40,4 +40,4 @@ struct EqProfile {
     static EqFilterType parseFilterType(const std::string& token);
 };
 
-} // namespace audiohub
+} // namespace klara

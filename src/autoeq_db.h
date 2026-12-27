@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 struct AutoEqEntry {
     std::string displayName;   // e.g. "Sennheiser HD 600"
@@ -40,4 +40,4 @@ public:
     static std::wstring makeSafeFileStem(const std::string& displayName);
 };
 
-} // namespace audiohub
+} // namespace klara

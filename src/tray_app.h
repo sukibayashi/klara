@@ -2,11 +2,12 @@
 
 #include "app_config.h"
 #include "autoeq_db.h"
-#include "eapo_manager.h"
+#include "eq_engine.h"
 #include "eq_profile.h"
 #include "hearing_tuner.h"
 #include "klara_apo_installer.h"
 #include "process_monitor.h"
+#include "quick_flyout.h"
 #include "updater.h"
 #include "wasapi_router.h"
 
@@ -14,6 +15,7 @@
 #include <shellapi.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -26,8 +28,12 @@ struct IDXGISwapChain;
 struct ID3D11RenderTargetView;
 struct ID3D11ShaderResourceView;
 struct ImFont;
+struct ImFontAtlas;
+struct IMMDeviceEnumerator;
+struct IMMNotificationClient;
+struct IAudioEndpointVolume;
 
-namespace audiohub {
+namespace klara {
 
 class TrayApp {
 public:
@@ -36,6 +42,7 @@ public:
 
     bool init(bool startMinimized);
     int runMessageLoop();
+    bool exportLocalizedScreenshots(const std::wstring& outDir);
     void setVersionOverride(const std::string& ver) { versionOverride_ = ver; }
 
     static constexpr const wchar_t* kWindowClassName = L"KlaraMainWindow";
@@ -68,9 +75,11 @@ private:
     // Clean Modals
     void drawApoEngineModal();
     void drawGameManagerModal();
+    void drawHotkeysModal();
     void drawCalibWizardModal();
     void drawWindowPickerModal();
     void drawSaveAsEqModal();
+    void drawSaveAsVoiceModal();
     void drawAboutModal();
     void drawUpdateModal();
     void drawHeadphoneMatchModal();
@@ -101,6 +110,7 @@ private:
         float inputGainDb = 1.0f;
         bool voiceFxEnabled = true;
         int voicePresetIdx = 4;
+        std::wstring activeVoiceProfile;
         float voiceMasterIntensity = 0.72f;
         float colorX = -0.15f;
         float colorY = 0.22f;
@@ -109,6 +119,8 @@ private:
         float compAmount = 0.35f;
         FunVoiceMode funVoiceMode = FunVoiceMode::Off;
         float funVoiceAmount = 0.60f;
+        std::array<float, 7> funVoiceAmounts{0.70f, 0.70f, 0.70f, 0.65f, 0.65f, 0.60f, 0.60f};
+        float screamThreshDb = -16.0f;
     };
 
     GlobalUndoSnapshot captureGlobalSnapshot() const;
@@ -130,6 +142,13 @@ private:
     void clearEqDraftCache();
     void resetEditorToSavedFile();
     void setHearingImeSuppressed(bool suppress);
+    void applyLiveAbCandidateEq(const EqProfile& prof);
+    EqProfile buildMusicAbCandidate(int roundIdx, bool isSideB) const;
+    EqProfile buildMusicAbFinalEq(const std::wstring& fileName, float scale,
+                                  int previewRound = -1, float previewSign = 0.0f) const;
+    static float computePerceivedLoudnessDb(const EqProfile& eq);
+    void startDeviceWatcher();
+    void stopDeviceWatcher();
     void refreshApoStatus();
     void runApoAction(bool isInstall, const std::wstring& targetGuid);
     void syncActiveOutputDevice(bool loadSavedBinding);
@@ -143,9 +162,14 @@ private:
 
     // Core app logic
     void refreshEqProfiles();
+    void refreshVoiceProfiles();
+    bool loadVoiceProfile(const std::wstring& fileName);
+    bool saveVoiceProfile(const std::wstring& targetName);
+    void deleteActiveVoiceProfile();
     void refreshAudioDevices();
     void pushDspParams();
     void evaluateEqState(bool forceApply = false);
+    std::wstring resolveActiveGameEqFile() const;
     void toggleMicEngine(bool enable);
     void applyVoicePreset(int idx, float x, float y, float warmth, float deEsser, float comp);
     void addGameProcess(const std::wstring& exeName);
@@ -153,17 +177,40 @@ private:
     void saveConfig();
     void hideToTray();
     void showFromTray();
+    void startMainWindowFadeIn();
+    void finishMainWindowFadeIn();
+    void ensureSharedFontAtlas();
+    QuickFlyoutSnapshot buildFlyoutSnapshot() const;
+    void initVolumePopWav();
+    void shutdownVolumePopWorker();
+    void playVolumePop();
+    void playCueSound(bool highTone);
+    void registerGlobalHotkeys();
+    void unregisterGlobalHotkeys();
+    void handleGlobalHotkey(int slotIdx);
+    void ensureCachedEndpointVolume();
+    void releaseCachedEndpointVolume();
+    void syncSystemVolume();
+    void setSystemVolume(int pct, bool playTick);
+    void toggleSystemMute();
+    void ensureCachedMicEndpointVolume();
+    void releaseCachedMicEndpointVolume();
+    void syncMicMuteState();
+    void toggleMicMute();
 
     // System tray
     void addOrUpdateTrayIcon();
     void removeTrayIcon();
     void showTrayContextMenu();
-    HICON buildStatusIcon(EqSwitchMode activeEqVisual, bool isMicRunning);
+    HICON buildStatusIcon(EqSwitchMode activeEqVisual, bool isMicMuted, int iconSize = 32);
 
     HINSTANCE hInstance_ = nullptr;
     HWND hwnd_ = nullptr;
+    QuickFlyout quickFlyout_;
     UINT dpi_ = 96;
     float uiScale_ = 1.0f;
+    bool shotExportMode_ = false;
+    bool shotCloseModals_ = false;
     UINT resizeWidth_ = 0;
     UINT resizeHeight_ = 0;
     bool quitRequested_ = false;
@@ -174,6 +221,9 @@ private:
     IDXGISwapChain* swapChain_ = nullptr;
     ID3D11RenderTargetView* mainRtv_ = nullptr;
     bool imguiReady_ = false;
+    ImFontAtlas* sharedFontAtlas_ = nullptr;
+    float sharedFontScale_ = 0.0f;
+    AppLang sharedFontLang_ = AppLang::EnUS;
     ImFont* fontRegular_ = nullptr;
     ImFont* fontBold_ = nullptr;
     ImFont* fontSmall_ = nullptr;
@@ -183,11 +233,41 @@ private:
     NOTIFYICONDATAW nid_{};
     bool trayAdded_ = false;
     HICON currentIcon_ = nullptr;
+    HICON currentBigIcon_ = nullptr;
     UINT taskbarCreatedMsg_ = 0;
 
     bool themeDirty_ = false;
     bool dpiDirty_ = false;
+    bool langChangePending_ = false;
+    AppLang pendingLanguage_ = AppLang::EnUS;
     bool hideToTrayPending_ = false;
+    float titleBrandRightX_ = 140.0f;
+    bool mainFadeActive_ = false;
+    ULONGLONG mainFadeStartTick_ = 0;
+    ULONGLONG lastTrayUpTick_ = 0;
+    ULONGLONG lastTrayDblClkTick_ = 0;
+    ULONGLONG lastSelfOutputSwitchTick_ = 0;
+    std::wstring targetOutputFullId_;
+
+    // System Master Volume & Capture Mic Mute (cached IAudioEndpointVolume -> 0.03ms, 0 COM leaks!)
+    IAudioEndpointVolume* cachedEpVol_ = nullptr;
+    IAudioEndpointVolume* cachedMicEpVol_ = nullptr;
+    int sysVolPct_ = 50;
+    bool sysVolMuted_ = false;
+    bool sysMicMuted_ = false;
+    ULONGLONG lastVolSyncTick_ = 0;
+    ULONGLONG lastVolPopTick_ = 0;
+    int lastVolPopPct_ = -1;
+    std::vector<uint8_t> volPopWav_;
+    std::vector<uint8_t> cueHighWav_;
+    std::vector<uint8_t> cueLowWav_;
+    std::mutex volPopMutex_;
+    std::condition_variable volPopCv_;
+    bool volPopPending_ = false;
+    int volPopTone_ = 0; // 0 = volume tick, 1 = cue high (ON/unmute), 2 = cue low (OFF/mute)
+    bool volPopStop_ = false;
+    std::thread volPopThread_;
+
     int micBootRetryCount_ = 0;
     HWINEVENTHOOK fgEventHook_ = nullptr;
     static TrayApp* sInstance_;
@@ -195,7 +275,7 @@ private:
 
     // Core subsystems
     AppConfig config_;
-    EapoManager eapo_;
+    EqEngine eqEngine_;
     WasapiRouter router_;
 
     // Live state
@@ -207,6 +287,8 @@ private:
 
     // Cached device & profile lists
     std::vector<std::wstring> eqProfiles_;
+    std::vector<std::wstring> voiceProfiles_;
+    bool voiceDirty_ = false;
     std::vector<AudioDeviceInfo> captureDevices_;
     std::vector<AudioDeviceInfo> renderDevices_;
     std::vector<AudioDeviceInfo> virtualRenderDevices_;
@@ -238,6 +320,8 @@ private:
     bool micDragUndoPending_ = false;
     float cfgMenuAnchorX_ = 0.0f;
     float cfgMenuAnchorY_ = 0.0f;
+    float langMenuAnchorX_ = 0.0f;
+    float langMenuAnchorY_ = 0.0f;
     float voiceMasterIntensity_ = 0.72f;
 
     // Interactive 4-Step Spotlight Onboarding Guide state & live UI anchor rectangles
@@ -255,6 +339,13 @@ private:
     // Modal popup states
     bool openApoModal_ = false;
     bool openGameModal_ = false;
+    bool showPopularGamesPicker_ = false;
+
+    bool openHotkeysModal_ = false;
+    int hotkeyCaptureSlot_ = -1; // -1 = idle, 0..4 = recording binding
+    std::string hotkeyErrMsg_;
+    FunVoiceMode lastActiveFunMode_ = FunVoiceMode::ScreamDuck;
+    EqSwitchMode lastActiveEqMode_ = EqSwitchMode::Auto;
 
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
@@ -272,6 +363,12 @@ private:
     bool openSaveAsModal_ = false;
     bool saveAsIsNew_ = false;
     char saveAsNameBuf_[128] = {};
+    std::wstring pendingSaveEqOverwrite_;
+
+    bool openSaveAsVoiceModal_ = false;
+    bool saveAsVoiceIsNew_ = false;
+    char saveAsVoiceNameBuf_[128] = {};
+    std::wstring pendingSaveVoiceOverwrite_;
 
     std::string noticePopupText_;
     bool openNoticeModal_ = false;
@@ -292,25 +389,44 @@ private:
     std::thread updateThread_;
     std::thread updateDlThread_;
 
-    // AutoEq 5,000+ Headphone Database + Hearing Tune dual-tab modal state
+    // AutoEq 5,000+ Headphone Database + 3-Mode Hearing Tune dual-tab modal state
     bool openAutoEqModal_ = false;
     int autoEqModalTab_ = 0; // 0 = AutoEq Library, 1 = Hearing Tune
     float autoEqTabAnimPos_ = 0.0f;
+    bool autoEqAlsoGenGame_ = false;
+    int hearingMethod_ = 0;  // 0 = Pure-Tone, 1 = Equal-Loudness (Pink Noise), 2 = Live Music A/B Blind
+    float hearingMethodAnimPos_ = 0.0f;
     HearingTuner hearingTuner_;
     bool hearingBypassActive_ = false;
     bool hearingResultReady_ = false;
     EqProfile hearingResultEq_;
     char hearingNameBuf_[96] = "My_Hearing";
-    bool hearingAlsoGenGame_ = true;
+    bool hearingAlsoGenGame_ = false;
+    std::wstring pendingHearingNormOverwrite_;
+    std::wstring pendingHearingGameOverwrite_;
     float hearingBarSpringPos_ = 0.0f;
     float hearingBarSpringVel_ = 0.0f;
     float hearingStepPulse_ = 0.0f;
     int hearingLastBandIdx_ = 0;
     std::string hearingStepHint_;
     int hearingStepHintKind_ = 0; // 0=neutral, 1=down(blue), 2=up(orange), 3=locked(green)
-    int hearingPendingKeyAction_ = 0; // 1=Yes, 2=No, 3=Replay (captured directly from WM_KEYDOWN -> IME-proof!)
+    int hearingPendingKeyAction_ = 0; // IME-proof Win32 hotkey codes (1..8)
     HIMC savedHearingHimc_ = nullptr;
     bool hearingImeSuppressed_ = false;
+
+    // Live Music A/B Blind Preference Tuner state (5 rounds via live KlaraAPO 6ms crossfade!)
+    bool musicAbRunning_ = false;
+    bool musicAbUseCurrentBase_ = false; // Optional: refine on top of current EQ vs start from flat raw sound
+    int musicAbRound_ = 0;               // 0..4
+    int musicAbAuditionSide_ = 0;        // 0 = A, 1 = B
+    bool musicAbFlip_[5] = {};           // Blind random polarity per round
+    float musicAbWeights_[4] = {};       // Learned weights for Bass, Vocal, Detail, Air (-1..+1)
+    float musicAbScale_ = 1.0f;
+    EqProfile musicAbBaseEq_;            // Snapshot of base EQ when refining on top of current EQ
+
+    // Real-time Windows IMMNotificationClient default playback device watcher (<10ms auto EQ switch!)
+    IMMDeviceEnumerator* devEnumerator_ = nullptr;
+    IMMNotificationClient* devNotifyClient_ = nullptr;
     std::wstring activeOutputGuid_;
     std::mutex autoEqMutex_;
     std::vector<AutoEqEntry> autoEqEntries_;
@@ -326,4 +442,4 @@ private:
     bool autoRunEnabled_ = false;
 };
 
-} // namespace audiohub
+} // namespace klara

@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 // Lightweight dynamic loader for DeepFilterNet3 LADSPA Windows DLL (deep_filter_ladspa.dll)
 // Uses standard LADSPA C ABI with zero extra dependencies.
@@ -35,4 +35,4 @@ private:
     bool loaded_ = false;
 };
 
-} // namespace audiohub
+} // namespace klara

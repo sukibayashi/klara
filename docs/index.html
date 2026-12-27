@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="zh-Hans" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>清澜 Klara — 轻巧安静的 Windows 调音与 AI 降噪助手</title>
+  <meta name="description" content="Lightweight free open-source Windows audio equalizer and AI microphone noise cancellation studio. 0% idle GPU, ~12 MB RAM, 5,000+ headphone tuning, quick tray flyout." />
+  <link rel="icon" type="image/svg+xml" href="assets/klara-logo.svg" />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Floating Frosted Glass Navbar -->
+  <header class="navbar">
+    <div class="container nav-inner">
+      <a class="brand" href="#top" aria-label="Klara Home">
+        <img src="assets/klara-logo.svg" alt="Klara" class="brand-logo" />
+        <span class="brand-name" data-i18n="brandName">清澜 Klara</span>
+        <span class="brand-ver" id="navVersion">v1.4.5</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features" data-i18n="navFeatures">核心特性</a>
+        <a href="#flyout" data-i18n="navFlyout">快捷浮窗</a>
+        <a href="#mic-guide" data-i18n="navGuide">麦克风指南</a>
+        <a href="#faq" data-i18n="navFaq">安全与问答</a>
+        <a href="#support" data-i18n="navSupport">赞助支持</a>
+      </nav>
+
+      <div class="nav-actions">
+        <!-- Custom Rounded Popover Language Selector (Zero ugly native <select>!) -->
+        <div class="lang-dropdown" id="langDropdown">
+          <button type="button" class="control-pill lang-trigger" id="langTrigger" aria-haspopup="listbox" aria-expanded="false">
+            <span id="langCurrentLabel">简体中文</span>
+            <svg class="chev-svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+          </button>
+          <div class="lang-menu" id="langMenu" role="listbox">
+            <button type="button" class="lang-opt" data-lang="en" role="option"><span>English</span><svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>
+            <button type="button" class="lang-opt" data-lang="zh-Hans" role="option"><span>简体中文</span><svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>
+            <button type="button" class="lang-opt" data-lang="zh-Hant" role="option"><span>繁體中文</span><svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>
+            <button type="button" class="lang-opt" data-lang="ja" role="option"><span>日本語</span><svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>
+            <button type="button" class="lang-opt" data-lang="ko" role="option"><span>한국어</span><svg class="chk" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"/></svg></button>
+          </div>
+        </div>
+
+        <button type="button" id="themeToggle" class="control-pill icon-pill" aria-label="Toggle theme">
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+
+        <a class="control-pill gh-pill" href="https://github.com/sukibayashi/klara" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="currentColor" width="15" height="15"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55v-1.94c-3.2.7-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.19-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.39-5.26 5.67.42.36.79 1.07.79 2.15v3.19c0 .31.21.66.79.55A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>
+          <span>GitHub</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="hero-grid-bg" aria-hidden="true"></div>
+      <div class="hero-radial" aria-hidden="true"></div>
+
+      <div class="container hero-inner">
+        <div class="hero-pill">
+          <span class="pulse-dot"></span>
+          <span data-i18n="heroBadge">轻量免费 · 后台零显卡占用 · 开源无广告</span>
+        </div>
+
+        <h1 class="hero-title" data-i18n="heroTitle">让声音回归清澈<br/>让调音归于纯粹</h1>
+        <p class="hero-sub" data-i18n="heroSub">
+          告别臃肿驱动与强制登录<br/>轻巧安静的 Windows 调音与 AI 降噪助手，打开即用
+        </p>
+
+        <div class="hero-cta">
+          <a id="downloadBtn" class="btn-primary" href="https://github.com/sukibayashi/klara/releases/latest" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="17" height="17"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span data-i18n="heroDownload">免费下载 Windows 64位</span>
+          </a>
+          <a class="btn-secondary" href="https://github.com/sukibayashi/klara" target="_blank" rel="noopener">
+            <span data-i18n="heroSource">浏览 GitHub 源码</span>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" width="14" height="14"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+          </a>
+        </div>
+
+        <p class="hero-meta">
+          <a id="portableBtn" class="hero-meta-link" href="https://github.com/sukibayashi/klara/releases/latest" target="_blank" rel="noopener" data-i18n="heroPortable">绿色便携版 ZIP</a>
+          <span class="meta-sep">·</span>
+          <span data-i18n="heroMeta">不依赖其他调音软件 · 一键无损还原</span>
+        </p>
+
+        <!-- Interactive Theme & Language Live Product Stage -->
+        <div class="showcase-wrap reveal">
+          <div class="segmented-toggle" id="previewToggle">
+            <div class="seg-thumb" id="previewThumb"></div>
+            <button type="button" class="seg-btn active" data-preview="light" data-i18n="themeLight">陶瓷白浅色</button>
+            <button type="button" class="seg-btn" data-preview="dark" data-i18n="themeDark">炭黑暗色</button>
+          </div>
+          <div class="showcase-stage">
+            <img id="heroImgLight" src="assets/zh-Hans/hero-light.webp" alt="Klara Light UI" class="stage-img visible" />
+            <img id="heroImgDark" src="assets/zh-Hans/hero-dark.webp" alt="Klara Dark UI" class="stage-img" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Minimalist Hairline Spec Strip -->
+    <section class="spec-strip">
+      <div class="container spec-grid">
+        <div class="spec-cell">
+          <div class="spec-val">0%</div>
+          <div class="spec-lbl" data-i18n="mGpu">后台显卡占用</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">~12 MB</div>
+          <div class="spec-lbl" data-i18n="mRam">常驻内存占用</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">5,000+</div>
+          <div class="spec-lbl" data-i18n="mAutoEq">支持耳机型号</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">100 Hz</div>
+          <div class="spec-lbl" data-i18n="mFlyout">丝滑托盘小窗</div>
+        </div>
+        <div class="spec-cell">
+          <div class="spec-val">5</div>
+          <div class="spec-lbl" data-i18n="mLangs">原生界面语言</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Asymmetric Consumer-First Bento Showcase -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="kicker" data-i18n="featKicker">ESSENTIALS</span>
+          <h2 class="sec-title" data-i18n="featTitle">好声音<span class="t-gap"></span>本该如此简单</h2>
+          <p class="sec-desc" data-i18n="featDesc">没有臃肿后台和难懂术语<br/>把日常听歌、游戏听声与清晰开黑收进一个安静的小窗口</p>
+        </div>
+
+        <div class="bento-grid">
+          <!-- Card 1 (Wide 7-col): Standalone + Lightweight Comparison -->
+          <article class="bento-card span-7 reveal">
+            <div class="card-top">
+              <div class="svg-badge blue">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              </div>
+              <h3 data-i18n="f1Title">独立运行<span class="t-gap"></span>装上即用</h3>
+              <p data-i18n="f1Desc">独立运行，不捆绑任何第三方驱动。切换耳机或音箱会自动记住各自调音；不想用了，随时一键无损还原系统原声。</p>
+            </div>
+            <div class="perf-widget">
+              <div class="perf-row">
+                <div class="perf-meta"><span class="perf-name" data-i18n="brandName">清澜 Klara</span><span class="perf-stat accent-txt">~12 MB RAM · 0% GPU</span></div>
+                <div class="perf-track"><div class="perf-fill klara-bar"></div></div>
+              </div>
+              <div class="perf-row">
+                <div class="perf-meta"><span class="perf-name muted" data-i18n="perfOther">传统耳机驱动套装</span><span class="perf-stat muted">~480 MB RAM · 3–6% GPU</span></div>
+                <div class="perf-track"><div class="perf-fill other-bar"></div></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 2 (5-col): Global Hotkeys + Tactile Keycaps -->
+          <article class="bento-card span-5 reveal">
+            <div class="card-top">
+              <div class="svg-badge orange">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>
+              </div>
+              <h3 data-i18n="f3Title">全屏游戏<span class="t-gap"></span>一键掌控</h3>
+              <p data-i18n="f3Desc">不用切出桌面，随时一键禁麦、开关调音或切换音效，附带轻柔水滴提示音，安心兼容主流反作弊。</p>
+            </div>
+            <div class="keycap-stage" aria-hidden="true">
+              <kbd class="keycap">Alt</kbd>
+              <span class="key-plus">+</span>
+              <kbd class="keycap accent-key">M</kbd>
+            </div>
+          </article>
+
+          <!-- Card 3 (6-col): Interactive Klara EQ Mini-GUI -->
+          <article class="bento-card span-6 reveal">
+            <div class="card-top">
+              <div class="svg-badge indigo">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/></svg>
+              </div>
+              <h3 data-i18n="f2Title">智能调音<span class="t-gap"></span>听见你的专属音色</h3>
+              <p data-i18n="f2Desc">内置 5,000+ 耳机型号一键匹配，也支持听感测听与听歌盲选，无需懂参数即可自动调出顺耳好声音。</p>
+            </div>
+            <div class="klara-gui-panel" id="demoEqPanel">
+              <div class="gui-head">
+                <div class="gui-seg" role="tablist" aria-label="EQ Presets">
+                  <button type="button" class="gui-seg-btn active" data-eq-preset="normal" data-i18n="eqPreNormal">日常听歌</button>
+                  <button type="button" class="gui-seg-btn" data-eq-preset="game" data-i18n="eqPreGame">游戏脚步</button>
+                </div>
+                <span class="gui-status-pill"><i class="status-dot"></i><span data-i18n="guiActive">已启用</span></span>
+              </div>
+              <div class="gui-eq-stage" id="demoEqStage">
+                <svg id="demoEqSvg" viewBox="0 0 360 104" fill="none" preserveAspectRatio="none">
+                  <defs>
+                    <linearGradient id="eqArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28" />
+                      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.0" />
+                    </linearGradient>
+                    <linearGradient id="eqAreaOrange" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="var(--orange)" stop-opacity="0.28" />
+                      <stop offset="100%" stop-color="var(--orange)" stop-opacity="0.0" />
+                    </linearGradient>
+                  </defs>
+                  <line x1="0" y1="54" x2="360" y2="54" stroke="var(--border-strong)" stroke-dasharray="3 4" />
+                  <line x1="72" y1="12" x2="72" y2="94" stroke="var(--border)" />
+                  <line x1="180" y1="12" x2="180" y2="94" stroke="var(--border)" />
+                  <line x1="288" y1="12" x2="288" y2="94" stroke="var(--border)" />
+                  <path id="demoEqFill" d="" fill="url(#eqArea)" />
+                  <path id="demoEqPath" d="" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" />
+                  <circle id="demoEqHalo" cx="242" cy="30" r="10" fill="var(--accent)" opacity="0.20" />
+                  <circle id="demoEqDot" cx="242" cy="30" r="5" fill="#ffffff" stroke="var(--accent)" stroke-width="2.5" />
+                </svg>
+                <div class="gui-eq-axis" aria-hidden="true">
+                  <span>20Hz</span><span>100Hz</span><span>1kHz</span><span>10kHz</span><span>20kHz</span>
+                </div>
+              </div>
+              <div class="gui-eq-readout">
+                <div class="readout-cell"><span data-i18n="eqFreq">频率</span><strong id="demoEqFreq">2.6 kHz</strong></div>
+                <div class="readout-cell"><span data-i18n="eqGain">增益</span><strong id="demoEqGain">+3.8 dB</strong></div>
+                <div class="readout-cell"><span data-i18n="eqMode">预设</span><strong id="demoEqTag">Klara_Normal</strong></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Card 4 (6-col): Static Klara AI Mic Control Mini-GUI -->
+          <article class="bento-card span-6 reveal">
+            <div class="card-top">
+              <div class="svg-badge rose">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              </div>
+              <h3 data-i18n="f4Title">AI 降噪<span class="t-gap"></span>只留清晰人声</h3>
+              <p data-i18n="f4Desc">实时滤除键盘声、风扇底噪与空房间回声，游戏时自动省电不掉帧；支持自然人声美化与插拔自动重连。</p>
+            </div>
+            <div class="klara-gui-panel" id="demoMicPanel">
+              <div class="gui-head">
+                <span class="gui-panel-title" data-i18n="micPanelTitle">实时麦克风处理</span>
+                <span class="gui-status-pill"><i class="status-dot"></i><span data-i18n="guiActive">已启用</span></span>
+              </div>
+              <div class="gui-sliders">
+                <div class="klara-capsule">
+                  <div class="capsule-fill" style="width: 85%"></div>
+                  <span class="capsule-lbl" data-i18n="tagAiDenoise">AI 降噪</span>
+                  <span class="capsule-val">85%</span>
+                </div>
+                <div class="klara-capsule">
+                  <div class="capsule-fill" style="width: 62%"></div>
+                  <span class="capsule-lbl" data-i18n="tagKeyGate">键盘过滤</span>
+                  <span class="capsule-val">62%</span>
+                </div>
+              </div>
+              <div class="gui-toggles">
+                <div class="gui-toggle-row">
+                  <div class="toggle-meta">
+                    <strong data-i18n="tagDereverb">房间去回声</strong>
+                    <span class="toggle-state" data-i18n="stateOn">运行中</span>
+                  </div>
+                  <span class="klara-switch is-on" aria-hidden="true"><span class="switch-knob"></span></span>
+                </div>
+                <div class="gui-toggle-row">
+                  <div class="toggle-meta">
+                    <strong data-i18n="tagVoiceFx">人声美化与变声</strong>
+                    <span class="toggle-state" data-i18n="stateOn">运行中</span>
+                  </div>
+                  <span class="klara-switch is-on" aria-hidden="true"><span class="switch-knob"></span></span>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Visual Spotlight 1: Tray Quick Flyout -->
+    <section id="flyout" class="section section-alt">
+      <div class="container split-row">
+        <div class="split-copy reveal">
+          <span class="kicker" data-i18n="flyKicker">QUICK FLYOUT</span>
+          <h2 class="sec-title" data-i18n="flyTitle">轻点托盘<span class="t-gap"></span>声音尽在掌握</h2>
+          <p class="sec-desc" data-i18n="flyDesc">左键单击右下角图标瞬间滑出，常用音频操作一步到位，后台零显卡占用</p>
+          <ul class="clean-list">
+            <li><span class="li-check"></span><span data-i18n="flyL1">耳机与音箱直接展开，点一下丝滑切换并同步各自调音</span></li>
+            <li><span class="li-check"></span><span data-i18n="flyL2">随日常/游戏模式自动变色，随时快速切换预设</span></li>
+            <li><span class="li-check"></span><span data-i18n="flyL3">一键禁麦或开麦，附带柔和清晰的升/降调水滴提示音</span></li>
+            <li><span class="li-check"></span><span data-i18n="flyL4">细腻跟手的系统音量条，支持滚轮 1% 微调与弹性反馈</span></li>
+          </ul>
+        </div>
+        <div class="split-media reveal">
+          <img id="imgFlyout" src="assets/zh-Hans/feature-flyout.webp" alt="Klara 100Hz Tray Quick Flyout" class="framed-shot flyout-shot" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Visual Spotlight 2: Auto Game EQ (Cinematic FPS Backdrop + Synchronized Blue-In -> Orange-Out Audio Wave) -->
+    <section class="section game-stage-section">
+      <div class="game-bg-backdrop" aria-hidden="true"></div>
+      <div class="game-bg-scrim" aria-hidden="true"></div>
+      <!-- Animated Left-to-Right Audio Wave: unchanged left blue inflow -> expansive sweeping right orange crossovers with calm randomized synced pulses -->
+      <svg class="game-wave-svg" viewBox="0 0 1440 320" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="gameWaveGrad" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1440" y2="0">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28" />
+            <stop offset="28%" stop-color="#3b82f6" stop-opacity="0.88" />
+            <stop offset="40%" stop-color="#f97316" stop-opacity="0.96" />
+            <stop offset="82%" stop-color="#fb923c" stop-opacity="0.90" />
+            <stop offset="100%" stop-color="#fbbf24" stop-opacity="0.18" />
+          </linearGradient>
+          <linearGradient id="gamePulseBlue" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="520" y2="0">
+            <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.7" />
+            <stop offset="55%" stop-color="#60a5fa" stop-opacity="1" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.95" />
+          </linearGradient>
+          <linearGradient id="gamePulseOrange" gradientUnits="userSpaceOnUse" x1="460" y1="0" x2="1440" y2="0">
+            <stop offset="0%" stop-color="#fb923c" stop-opacity="1" />
+            <stop offset="65%" stop-color="#f97316" stop-opacity="1" />
+            <stop offset="100%" stop-color="#fde047" stop-opacity="0.75" />
+          </linearGradient>
+          <clipPath id="clipWaveLeft"><rect x="0" y="0" width="500" height="320" /></clipPath>
+          <clipPath id="clipWaveRight"><rect x="460" y="0" width="980" height="320" /></clipPath>
+          <filter id="waveGlow" x="-10%" y="-40%" width="120%" height="180%">
+            <feGaussianBlur stdDeviation="5" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+        </defs>
+        <!-- Ambient secondary wave ribbon: open, wide sweeping counter-phase crossovers on right -->
+        <path class="wave-ribbon wave-ribbon-back"
+          d="M0,164 C85,134 165,194 250,162 C335,130 415,192 500,160 C585,126 635,256 710,160 C785,64 855,264 935,160 C1015,56 1090,248 1175,160 C1255,78 1345,204 1440,160"
+          fill="none" stroke="url(#gameWaveGrad)" stroke-width="2.1" opacity="0.50" />
+        <!-- Primary acoustic wave: left blue unchanged -> right orange expanded into sweeping, generous high-amplitude waves -->
+        <path class="wave-ribbon wave-ribbon-main" filter="url(#waveGlow)"
+          d="M0,160 C80,124 160,196 245,160 C330,124 410,196 495,158 C565,128 605,34 675,160 C745,286 805,28 885,160 C965,292 1035,44 1120,160 C1205,270 1285,88 1365,160 C1405,192 1425,164 1440,160"
+          fill="none" stroke="url(#gameWaveGrad)" stroke-width="3.2" stroke-linecap="round" />
+        <!-- Synchronized Blue-In + Orange-Out calm randomized pulses driven by startGameWavePulse() -->
+        <path class="wave-pulse-beam wave-pulse-in" pathLength="1000" clip-path="url(#clipWaveLeft)" filter="url(#waveGlow)"
+          d="M0,160 C80,124 160,196 245,160 C330,124 410,196 495,158 C565,128 605,34 675,160 C745,286 805,28 885,160 C965,292 1035,44 1120,160 C1205,270 1285,88 1365,160 C1405,192 1425,164 1440,160"
+          fill="none" stroke="url(#gamePulseBlue)" stroke-width="4.6" stroke-linecap="round" />
+        <path class="wave-pulse-beam wave-pulse-out" pathLength="1000" clip-path="url(#clipWaveRight)" filter="url(#waveGlow)"
+          d="M0,160 C80,124 160,196 245,160 C330,124 410,196 495,158 C565,128 605,34 675,160 C745,286 805,28 885,160 C965,292 1035,44 1120,160 C1205,270 1285,88 1365,160 C1405,192 1425,164 1440,160"
+          fill="none" stroke="url(#gamePulseOrange)" stroke-width="4.6" stroke-linecap="round" />
+      </svg>
+
+      <div class="container split-row reverse game-stage-content">
+        <div class="split-copy reveal">
+          <span class="kicker orange-kicker" data-i18n="gameKicker">AUTO GAME EQ</span>
+          <h2 class="sec-title" data-i18n="gameTitle">进游戏听脚步<span class="t-gap"></span>退游戏享音乐</h2>
+          <p class="sec-desc" data-i18n="gameDesc">勾选常用游戏一次即可。启动游戏瞬间切入专属游戏 EQ，退出立即还原日常音乐调音。</p>
+          <ul class="clean-list">
+            <li><span class="li-check orange-chk"></span><span data-i18n="gameL1">内置 12 款主流 FPS 一键勾选清单，无需翻硬盘找深层文件</span></li>
+            <li><span class="li-check orange-chk"></span><span data-i18n="gameL2">每个游戏卡片均可单独绑定不同 EQ（Apex / 守望先锋自动匹配专属预设）</span></li>
+            <li><span class="li-check orange-chk"></span><span data-i18n="gameL3">后台静默感应，游戏全程零掉帧、安心兼容主流反作弊</span></li>
+          </ul>
+        </div>
+        <div class="split-media reveal">
+          <img id="imgAutoGame" src="assets/zh-Hans/feature-autogame.webp" alt="Klara Auto Game EQ" class="framed-shot game-stage-shot" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Visual 3-Step VB-Audio Virtual Cable Guide -->
+    <section id="mic-guide" class="section section-alt">
+      <div class="container">
+        <div class="section-head reveal">
+          <span class="kicker" data-i18n="vbKicker">MICROPHONE SETUP</span>
+          <h2 class="sec-title" data-i18n="vbTitle">3 分钟开启 AI 降噪麦克风</h2>
+          <p class="sec-desc" data-i18n="vbDesc">左侧耳机调音装上即用<br/>如需将 AI 降噪与键盘过滤接入语音或游戏，按以下 3 步安装免费虚拟声卡</p>
+        </div>
+
+        <div class="guide-grid">
+          <div class="guide-visual reveal">
+            <img id="imgVbCable" src="assets/zh-Hans/guide-vbcable.webp" alt="VB-Audio Virtual Cable Setup Guide" class="framed-shot" />
+          </div>
+          <div class="step-stack reveal">
+            <div class="step-item">
+              <div class="step-badge blue-solid">1</div>
+              <div>
+                <h3 data-i18n="vbS1Title">下载并安装 VB-Audio Virtual Cable</h3>
+                <p data-i18n="vbS1Desc">前往官网下载免费压缩包并解压，右键 <code>VBCABLE_Setup_x64.exe</code> 选择「以管理员身份运行」→ 点击 Install Driver，完成后重启一次电脑。</p>
+                <a class="text-link" href="https://vb-audio.com/Cable/" target="_blank" rel="noopener" data-i18n="vbLink">前往 VB-Audio 官网免费下载 →</a>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-badge orange-solid">2</div>
+              <div>
+                <h3 data-i18n="vbS2Title">在清澜右侧连接物理麦与虚拟声卡</h3>
+                <p data-i18n="vbS2Desc">对照左图标注：①「输入麦」选你的真实物理麦克风；②「虚拟出」选 <code>CABLE Input (VB-Audio Virtual Cable)</code>，然后点击右上角「启动」与「两步校准向导」。</p>
+              </div>
+            </div>
+            <div class="step-item">
+              <div class="step-badge green-solid">3</div>
+              <div>
+                <h3 data-i18n="vbS3Title">在游戏或语音软件中选用 CABLE Output</h3>
+                <p data-i18n="vbS3Desc">打开 Discord / Apex / 无畏契约 / 微信 / OBS 音频设置，将输入设备（麦克风）改为 <code>CABLE Output (VB-Audio Virtual Cable)</code> 即刻生效！</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Modern Accordion FAQ -->
+    <section id="faq" class="section">
+      <div class="container faq-container">
+        <div class="section-head reveal">
+          <span class="kicker" data-i18n="faqKicker">SECURITY &amp; FAQ</span>
+          <h2 class="sec-title" data-i18n="faqTitle">关于 Windows SmartScreen 与开源透明</h2>
+        </div>
+
+        <div class="accordion reveal">
+          <details class="acc-item" open>
+            <summary><span data-i18n="q1Title">为什么首次运行会出现「Windows 已保护你的电脑」？</span><svg class="acc-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></summary>
+            <p data-i18n="q1Desc">清澜 Klara 为个人免费开源项目，尚未购买昂贵的商业 EV 代码签名证书，因此新版程序会触发微软默认未知发布者提醒。点击提示框中的「更多信息」→「仍要运行」即可正常使用。</p>
+          </details>
+          <details class="acc-item">
+            <summary><span data-i18n="q2Title">如何验证下载的 Release 程序安全无后门？</span><svg class="acc-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></summary>
+            <p data-i18n="q2Desc">所有官方 Release 均由 GitHub Actions 公开流水线从本仓库源码直接云端编译，并附带 SHA256SUMS.txt 校验值。源码 100% 开源透明，随时可用 Visual Studio 2022 + CMake 自行编译。</p>
+          </details>
+          <details class="acc-item">
+            <summary><span data-i18n="q3Title">后台挂着打 Apex / 无畏契约会掉帧或触发反作弊吗？</span><svg class="acc-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></summary>
+            <p data-i18n="q3Desc">不会。隐藏至托盘或最小化后自动释放全部 DX11 显存（GPU 占用为 0%）；全局快捷键采用 Windows 原生 RegisterHotKey（零键盘钩子），游戏检测采用被动前台事件（零进程注入），对反作弊 100% 友好。</p>
+          </details>
+          <details class="acc-item">
+            <summary><span data-i18n="q4Title">卸载后会残留系统音效改动吗？</span><svg class="acc-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></summary>
+            <p data-i18n="q4Desc">不会。挂载 KlaraEngine.dll 前会自动完整备份原设备的音频注册表属性；点击内置卸载按钮或运行 Uninstall.exe 即可 100% 无损还原出厂状态。</p>
+          </details>
+          <details class="acc-item geek-spec-item" id="tech-specs">
+            <summary><span data-i18n="techTitle">技术规格与底层架构（写给进阶与极客玩家）</span><svg class="acc-chev" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg></summary>
+            <div class="tech-spec-grid">
+              <div class="tech-spec-row"><strong data-i18n="tech1K">核心引擎</strong><span data-i18n="tech1V">原生 C++20 · 独立 64 位双精度级联双二阶 Windows APO（KlaraEngine.dll），6 ms 无爆音热重载，无需 Equalizer APO，支持注册表完整备份与无损卸载。</span></div>
+              <div class="tech-spec-row"><strong data-i18n="tech2K">AI 麦克风管线</strong><span data-i18n="tech2V">DeepFilterNet3 48 kHz 深度降噪（游戏运行时自动切换极轻 RNNoise）、子带瞬态键盘滤波、300 ms 多频段去回声、防破防降噪麦（软拐点渐进压限）与 WASAPI USB/蓝牙热插拔 600 ms 自动重连。</span></div>
+              <div class="tech-spec-row"><strong data-i18n="tech3K">图形与资源占用</strong><span data-i18n="tech3V">托盘浮窗采用纯 CPU Direct2D / DirectWrite 100 Hz 渲染（0% GPU）；主窗口隐藏或最小化自动释放 DX11 显存，常驻内存 ~12 MB。</span></div>
+              <div class="tech-spec-row"><strong data-i18n="tech4K">反作弊与快捷键</strong><span data-i18n="tech4V">原生 RegisterHotKey（零键盘钩子，支持单键 Shift/Ctrl 宽容注册）、被动 SetWinEventHook 前台事件监听，零驱动、零 DLL 注入、绝不 OpenProcess 游戏。</span></div>
+              <div class="tech-spec-row"><strong data-i18n="tech5K">智能调音与构建</strong><span data-i18n="tech5V">多节点 jsDelivr CDN 镜像检索 5,000+ AutoEq 实测数据、6 频段改良阶梯纯音测听 + 严格等响度 5 轮音乐 A/B 盲听；GitHub Actions 云端透明编译并附 SHA256SUMS.txt。</span></div>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Minimalist Support Band -->
+    <section id="support" class="section section-alt">
+      <div class="container support-panel reveal">
+        <img src="assets/klara-logo.svg" alt="Klara" class="support-logo" />
+        <h2 class="sec-title" data-i18n="supTitle">永久免费开源<span class="t-gap"></span>请熊猫吃根竹子</h2>
+        <p class="sec-desc" data-i18n="supDesc">无广告 · 无会员 · 无遥测<br/>如果清澜 Klara 帮到了你，欢迎点一颗 GitHub Star 或随喜赞助支持维护</p>
+        <div class="support-row">
+          <a class="sup-pill afdian" href="https://ifdian.net/a/panpanda318" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+            <div><strong data-i18n="supAfdian">爱发电支持</strong><span>ifdian.net/a/panpanda318</span></div>
+          </a>
+          <a class="sup-pill kofi" href="https://ko-fi.com/panpanda318" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg>
+            <div><strong data-i18n="supKofi">Support on Ko-fi</strong><span>ko-fi.com/panpanda318</span></div>
+          </a>
+          <a class="sup-pill gh" href="https://github.com/sukibayashi/klara" target="_blank" rel="noopener">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <div><strong data-i18n="supGh">Star on GitHub</strong><span>github.com/sukibayashi/klara</span></div>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-left">
+        <strong data-i18n="brandName">清澜 Klara</strong>
+        <span class="sep">·</span>
+        <span>Built by <a href="https://github.com/sukibayashi" target="_blank" rel="noopener">sukibayashi (panpanda318)</a></span>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/sukibayashi/klara" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/sukibayashi/klara/releases" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/sukibayashi/klara/issues" target="_blank" rel="noopener">Issues</a>
+        <span>MIT License</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

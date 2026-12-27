@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 enum class EndpointApoState {
     NoneOrOem = 0,
@@ -14,7 +14,7 @@ enum class EndpointApoState {
 struct RenderEndpointInfo {
     std::wstring fullId;       // e.g. {0.0.0.00000000}.{9428828b-...}
     std::wstring guid;         // e.g. {9428828b-...}
-    std::wstring friendlyName; // e.g. 喇叭 (6- Focusrite Usb Audio)
+    std::wstring friendlyName; // e.g. Speakers (USB Audio)
     bool isDefault = false;
     EndpointApoState apoState = EndpointApoState::NoneOrOem;
 };
@@ -32,10 +32,10 @@ struct KlaraApoLiveStatus {
 
 class KlaraApoInstaller {
 public:
-    // Enumerate active Windows playback endpoints and detect whether KlaraAPO or EqualizerAPO is attached
+    // Enumerate active Windows playback endpoints and detect attached Klara / third-party audio engines
     static std::vector<RenderEndpointInfo> enumerateRenderEndpoints();
 
-    // Inspect registry + live heartbeat written by KlaraAPO.dll inside audiodg.exe
+    // Inspect registry + live heartbeat written by KlaraEngine.dll inside Windows audio service
     static KlaraApoLiveStatus queryStatus();
 
     // Check if current process has Administrator privileges
@@ -45,9 +45,9 @@ public:
     static bool runElevatedInstall(const std::wstring& endpointGuid, bool isEnglish, std::wstring& outMessage);
     static bool runElevatedUninstall(const std::wstring& endpointGuidOrAll, bool isEnglish, std::wstring& outMessage);
 
-    // Actual elevated workers (called from wWinMain when invoked with --install-apo / --uninstall-apo)
+    // Actual elevated workers (called from wWinMain when invoked with --install-engine / --uninstall-engine / --uninstall-all)
     static bool performInstallElevated(const std::wstring& endpointGuid, std::wstring& outLog);
-    static bool performUninstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog);
+    static bool performUninstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog, bool wipeProgramData = false);
 
     // Helper: extract "{xxxxxxxx-...}" GUID suffix from MMDevice ID "{0.0.0.00000000}.{xxxxxxxx-...}"
     static std::wstring extractEndpointGuid(const std::wstring& fullDeviceId);
@@ -56,4 +56,4 @@ public:
     static bool setDefaultPlaybackEndpoint(const std::wstring& fullDeviceId);
 };
 
-} // namespace audiohub
+} // namespace klara

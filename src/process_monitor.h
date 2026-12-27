@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 struct RunningWindowEntry {
     std::wstring windowTitle;
@@ -22,4 +22,4 @@ public:
     static std::vector<RunningWindowEntry> listVisibleWindows();
 };
 
-} // namespace audiohub
+} // namespace klara

@@ -1,83 +1,118 @@
-# Klara
+<div align="center">
 
-> 让声音回归清澈，让调音归于纯粹。  
-> Pure clarity for your voice, effortless craft for your ears.
+<img src="docs/assets/klara-logo.svg" width="112" height="112" alt="清澜 Klara Logo" />
 
-![Version](https://img.shields.io/badge/version-v1.4.4-007aff)
-![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-1f2937)
-![License](https://img.shields.io/badge/license-MIT-22c55e)
+# 清澜 Klara
 
-> 设计 & 开发：**潘潘大熊猫** · [哔哩哔哩](https://space.bilibili.com/290636) | Designed & Built by **panpanda318** · [GitHub](https://github.com/sukibayashi/klara)
+**简体中文** · [繁體中文](docs/README.zh-Hant.md) · [English](README_EN.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md)
+
+**轻巧安静的 Windows 调音与 AI 降噪助手 · 让声音回归清澈，让调音归于纯粹**
+
+[![Release](https://img.shields.io/github/v/release/sukibayashi/klara?style=flat-square&color=007aff&label=Release)](https://github.com/sukibayashi/klara/releases)
+[![Stars](https://img.shields.io/github/stars/sukibayashi/klara?style=flat-square&color=f57c00)](https://github.com/sukibayashi/klara/stargazers)
+[![Downloads](https://img.shields.io/github/downloads/sukibayashi/klara/total?style=flat-square&color=1fa955)](https://github.com/sukibayashi/klara/releases)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-475569?style=flat-square)](#快速开始)
+[![GPU](https://img.shields.io/badge/Idle%20GPU-0%25%20%7C%20~12%20MB%20RAM-10b981?style=flat-square)](#核心体验)
+[![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](THIRD_PARTY_LICENSES.md)
+
+[官方网站](https://sukibayashi.github.io/klara/) · [下载最新版](https://github.com/sukibayashi/klara/releases/latest) · [功能预览](#界面预览) · [麦克风 3 步配置](#开启右侧-ai-降噪麦克风vb-audio-virtual-cable) · [技术规格](#技术规格写给进阶与极客玩家) · [赞助支持](#支持作者)
+
+<br/>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/zh-Hans/hero-dark.webp" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/zh-Hans/hero-light.webp" />
+  <img src="docs/assets/zh-Hans/hero-light.webp" width="96%" alt="清澜 Klara 主界面预览" />
+</picture>
+
+</div>
 
 ---
 
-## 核心特性 / Highlights
+## 核心体验
 
-### 1. 独立自研 KlaraAPO 耳机引擎 & 图形化 EQ 调音台
-- **完全独立运行**：内置自研原生 Windows APO 插件 `KlaraAPO.dll`（静态 CRT、64 位双精度级联双二阶滤波、无锁三缓冲热重载、6 ms 无爆音交叉淡入淡出），支持一键安装到指定输出设备并在卸载时 100% 无损还原原始配置。
-- **图形化参数 EQ 调音台**：结合对数频响曲线与竖向精密推子，支持点击居中键入 `dB / Hz / Q`、滚轮 `±0.1 dB` 微调、剪贴板粘贴 EQ 参数（持久化草稿）与本地 `eq_profiles\` `.txt` 预设管理。
-- **开源 AutoEq 耳机库与「听感调音」**：耳机库双标签页同时集成开源 5,000+ AutoEq 型号一键匹配，以及内置纯音自适应测听（6 频段阶梯法 + ISO 226 等响基线 + 半增益平滑 + 自动防削波），测试完成后可自定义命名专属 `.txt` 并自动衍生游戏 EQ。
-- **多输出设备切换与独立 EQ 记忆**：左侧调音台可直接切换耳机 / 音箱输出并检测 KlaraAPO 挂载状态，每台播放设备各自独立记忆日常与游戏 EQ，切设备或插拔耳机自动无缝还原。
-- **游戏自动切换（只读进程枚举）**：支持从运行中窗口一键加入游戏，仅使用只读进程快照与系统前台事件监听，不注入、不读写目标进程内存；日常与游戏 EQ 独立锁死、互不干扰。
-
-### 2. 麦克风实时 AI 降噪、房间去回声与人声美化
-- **双引擎 AI 降噪（纯 CPU 轻量运行）**：支持 `DeepFilterNet3`（48 kHz 高精度，游戏中可自动切换轻量模式）与内置纯 C `RNNoise`，静音自动休眠降低待机占用。
-- **双阈值滞回门控 + 房间去回声**：有效抑制近距离机械键盘敲击与室内墙面回响，防止句尾断续杂音。
-- **自由节奏两步校准向导**：纯内存分析、零录音落盘——第 1 步 6 秒采集键盘与环境噪音，第 2 步自然朗读标定增益、降噪与门控。
-- **2D 声场画板与轻量趣味变声**：极简十字声场画板搭配四组人声美化滑块（美化总强度 / 磁性暖声 / 齿音消除 / 人声压缩），内置 6 组预设槽（含自定义）与 7 种轻量变声效果。
-- **浅色 / 暗色双主题 & 中英双语 & 自动更新**：无边框一体化界面，支持多显示器 DPI V2 自适应缩放、全套配置 `.klara` 一键导入/导出、收起至托盘零 GPU 占用与软件内一键重启更新。
+- **装上即用，不依赖其他软件**：独立运行，不捆绑任何第三方驱动。切换耳机或音箱会自动记住各自调音；不想用了，随时一键无损还原系统原声。
+- **智能调音，听见你的专属音色**：不用懂赫兹和参数。5,000+ 耳机型号一搜即用；也可以做个简短的听力测试或听歌盲选，自动调出最顺耳的声音。
+- **AI 降噪，只留清晰人声**：智能滤除键盘声、风扇底噪与空房间回声；打游戏时自动切入超轻省电模式，不抢帧率。内置自然人声美化与趣味变声，插拔设备自动恢复。
+- **点一下托盘，声音尽在掌握**：单击右下角图标瞬间滑出小窗，耳机/音箱直接展开一键切换、切预设、一键禁麦（带水滴提示音）、滚轮 1% 细调系统音量，后台零显卡占用。
+- **进游戏听脚步，退游戏享音乐**：内置 12 款热门 FPS 一键勾选清单，支持为每款游戏单独绑定预设（Apex / 守望先锋已内置实测专属调音），游戏开启自动切入，退出立即还原。
+- **全屏游戏，一键掌控**：不切出桌面也能用快捷键随时禁麦、开关调音或切换音效，附带轻柔提示音，安心兼容主流反作弊。
 
 ---
 
-## 快速编译 / Build
+## 界面预览
 
-需安装 Visual Studio 2022（含 C++ 桌面开发组件与 CMake）：
+<table>
+  <tr>
+    <td width="38%" align="center">
+      <img src="docs/assets/zh-Hans/feature-flyout.webp" alt="托盘快捷浮窗" /><br/>
+      <b>托盘快捷浮窗（切耳机 · 选预设 · 一键禁麦 · 调音量）</b>
+    </td>
+    <td width="62%" align="center">
+      <img src="docs/assets/zh-Hans/feature-autogame.webp" alt="游戏自动切换 EQ" /><br/>
+      <b>游戏自动切换 EQ（12 款热门 FPS 一键勾选 + 单游戏专属预设）</b>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 快速开始
+
+1. 前往 **[官方网站](https://sukibayashi.github.io/klara/)** 或 **[GitHub Releases](https://github.com/sukibayashi/klara/releases/latest)** 下载（二选一）：
+   - **一键安装版（推荐）**：下载 `Klara_v1.4.5_Setup.exe` 双击完成安装（支持开始菜单与 Windows 设置一键无损卸载）。
+   - **绿色便携版**：下载 `Klara_v1.4.5_Win64.zip` 解压到任意目录（如 `D:\Tools\Klara`），双击 **`Klara.exe`** 启动。
+2. **开启耳机 / 音箱调音（左侧，装上就能用）**：点击左上角 **`安装 Klara 引擎`**，勾选你的播放设备即可生效。
+
+---
+
+## 开启右侧 AI 降噪麦克风（VB-Audio Virtual Cable）
+
+左侧耳机/音箱调音**无需任何第三方软件**。如果想把右侧的 **AI 降噪、键盘过滤与人声美化** 接入 Discord、游戏语音、微信或 OBS，只需 3 步安装免费虚拟声卡：
+
+<p align="center">
+  <img src="docs/assets/zh-Hans/guide-vbcable.webp" width="760" alt="清澜 Klara 麦克风与 VB-Audio Virtual Cable 连接示意图" />
+</p>
+
+1. **下载安装虚拟声卡**：前往 [VB-Audio Virtual Cable 官网](https://vb-audio.com/Cable/) 免费下载并解压，右键 **`VBCABLE_Setup_x64.exe`** → **以管理员身份运行** → 点击 **Install Driver**，完成后**重启一次电脑**。
+2. **在清澜右侧连接（对照上图 ① ②）**：① **输入麦** 选你的物理麦克风；② **虚拟出** 选 **`CABLE Input (VB-Audio Virtual Cable)`**，点击右上角 **`启动`** 与 **`两步校准向导`**。
+3. **在游戏 / 语音软件中选中虚拟麦**：打开 Discord / Apex / 无畏契约 / 微信 / OBS 音频设置，将输入设备（麦克风）改为 **`CABLE Output (VB-Audio Virtual Cable)`** 即可！
+
+---
+
+## 安全提示（Windows SmartScreen）
+
+- 清澜 Klara 为个人免费开源项目，尚未购买商业代码签名证书，首次启动时 Windows 可能弹出 **「Windows 已保护你的电脑」**：点击 **「更多信息」→「仍要运行」** 即可。
+- 所有官方 Release 均由 **GitHub Actions** 从本公开仓库云端透明编译，并附带 `SHA256SUMS.txt` 校验值。
+
+---
+
+## 技术规格（写给进阶与极客玩家）
+
+<details>
+<summary>展开查看底层架构、DSP 管线、反作弊合规与源码构建说明</summary>
+
+| 模块 | 实现细节 |
+| :--- | :--- |
+| **核心引擎** | 原生 `C++20`，自研独立 64 位双精度级联双二阶 Windows APO（`KlaraEngine.dll`），6 ms 无爆音热重载，零 Equalizer APO 依赖，自动备份设备音频注册表并支持 `Uninstall.exe` 无损还原。 |
+| **AI 麦克风管线** | `DeepFilterNet3` 48 kHz 深度学习降噪（游戏运行时自动切换极轻 `RNNoise`）+ 子带瞬态键盘滤波 + 300 ms 多频段去回声 + 双向联动 2D 音色盘 + 招牌「防破防降噪麦（软拐点渐进压限）」+ WASAPI USB/蓝牙热插拔 600 ms 自动重连。 |
+| **图形与低占用** | 托盘快捷浮窗采用纯 CPU `Direct2D / DirectWrite` 100 Hz 渲染（`0% GPU`）；主窗口最小化或隐藏至托盘后自动释放 `DX11` 显存，常驻内存 `~12 MB`。 |
+| **反作弊与快捷键** | 全局快捷键基于 Windows 原生 `RegisterHotKey`（零键盘钩子，支持单键 `Shift / Ctrl` 宽容注册）；游戏检测基于被动 `SetWinEventHook` 前台事件，零内核驱动、零 DLL 注入、绝不对游戏调用 `OpenProcess`。 |
+| **智能调音与预设** | 多节点 `jsDelivr` CDN 镜像检索 5,000+ AutoEq 实测曲线；6 频段改良阶梯纯音测听 + 严格等响度 5 轮音乐 A/B 盲听；内置 6 套实测官方预设（`Klara_Normal`、`Klara_Normal_Beat`、`Klara_Game_Balanced`、`Klara_Game_Footstep`、`Klara_Game_APEX`、`Klara_Game_Overwatch`）。 |
+
+自行编译（Visual Studio 2022 + CMake）：
 
 ```powershell
-# 1. （可选）下载 DeepFilterNet3 48kHz 降噪模块
-.\scripts\download_deepfilter.ps1
-
-# 2. 一键编译 Release x64 并输出 Klara.exe 与 KlaraAPO.dll 到根目录
-.\build.ps1
+.\scripts\build.ps1
 ```
+
+</details>
 
 ---
 
-## 版本记录 / Changelog
+## 支持作者
 
-- **v1.4.4**：
-  - 新增「听感调音 (Hearing Tune)」纯音个性化测听：耳机库升级为「耳机库 | 听感调音」双标签页，内置 6 频段轻量 WASAPI 纯音自适应阶梯测听，自动旁路原 EQ 测出专属曲线，完成后支持自定义命名 `.txt` 并一键衍生配套游戏 EQ。
-  - 新增多输出设备切换与独立 EQ 记忆：左侧调音台顶部新增播放输出下拉栏（支持一键安装 KlaraAPO），为每台耳机 / 音箱独立记忆各自绑定的日常与游戏 EQ，切换设备自动无缝加载。
-  - 体验与视觉精修：彻底消除从托盘恢复窗口时的短暂闪烁；重构新手指引渲染层级（高亮清晰、无遮挡、智能识别已安装 KlaraAPO）；精调顶栏图标、标题与版本号水平基准线；锁定黄金比例窗口（移除最大化防排版拉伸）；修正 Q 值按钮高亮状态（显示 Q 值状态呈「隐藏 Q 值」柔蓝高亮）。
-- **v1.4.3**：
-  - 全局 `Ctrl+Z` / `Ctrl+Y` 撤销重做贯通左右双栏（完整覆盖 EQ 频段、AI 降噪、两步校准、2D 声场与人声美化）。
-  - 新增四步聚光灯交互式「新手指引」（首次运行自动引导 KlaraAPO 与虚拟声卡配置）及配置菜单底部「退出 Klara」直达入口。
-  - 升级完整简繁体字符集覆盖（零 `?` 缺字且保持轻量托盘 0 显存）；修复两步校准按键状态残留导致的提前完成；支持点击空白取消频段选中、记忆 Q 值显示状态并精修顶栏对齐与弹窗排版。
-- **v1.4.2**：
-  - 统一全软件圆角下拉控件与矢量箭头、圆角菜单高亮及弹窗按钮对齐，顶栏更新提示与进度条统一为清澈亮蓝。
-  - EQ 调音台升级极简工具栏，推子选中保持高亮、增改频段自动按 Hz 排序、支持 `Ctrl+Z` / `Ctrl+Y` 多步撤销重做、剪贴板自动识别弹出「粘贴 EQ」持久草稿，推子下方默认直显 Q 值（可一键隐藏/显示）。
-  - 2D 声场画板回归极简十字风格并取消二级折叠菜单，四组人声美化滑块平铺对齐；日常与游戏 EQ 独立锁死同步；修复两步校准误触跳过并优化降噪收敛区间。
-- **v1.4.1**：
-  - 接入自有开源耳机库 `sukibayashi/AutoEq` 并修复文件下载路径；重绘对称矢量图标与全弹窗对称留白体系；优化推子基准线与居中键盘输入；两步校准第 1 步改为手动点击开始并延长至 6 秒。
-- **v1.4.0**：
-  - 无边框一体化顶栏、多显示器 DPI V2 自适应、护眼暗色主题重构、AutoEq 5,000+ 耳机库自动匹配、全套配置 `.klara` 导入导出、关于卡片及一键重启自动更新。
-- **v1.3.0**：
-  - 陶瓷浅色与曜石暗色双主题重绘、三档清晰排版层级、平滑分段控件、胶囊滑块与渐变透明频响曲线。
-- **v1.2.5**：
-  - 托盘隐藏彻底释放 DX11 渲染上下文（零 GPU 占用）、后台失焦降帧、静音自动休眠与游戏自动切换轻量 RNNoise、事件驱动游戏检测。
-- **v1.2.4**：
-  - 托盘静默冷启动提速、0 dB 居中频响曲线与削波标红、完整频段刻度对齐与游戏图标识别优化。
-- **v1.2.3**：
-  - 频响曲线计入总增益并新增峰值增益与一键防爆、推子点击键入 dB/Hz、趣味变声响度均衡与校准收敛。
-- **v1.2.2**：
-  - 为 `KlaraAPO.dll` 实现完整 COM 聚合，解决 Windows 音频引擎加载兼容性问题；新增游戏图标卡片网格与圆角弹窗外侧点击关闭。
-- **v1.2.1**：
-  - `KlaraAPO.dll` 部署至受信任只读目录并采用标准 `RegisterAPO()` 注册；回归横向双栏布局。
-- **v1.2.0**：
-  - 4x MSAA 矢量级 EQ 曲线、等宽对齐推子、滚轮 0.1 dB 精调及全字符自动提取防缺字。
-- **v1.1.10**：
-  - 独立自研 Windows 系统级音频引擎 `KlaraAPO.dll`（64 位双精度滤波 + 6 ms 无爆音切换 + 无损卸载还原）。
-- **v1.1.9**：
-  - 横向双栏现代界面（Dear ImGui + DX11）、浅/暗双主题切换、图形化参数 EQ 编辑器与实时波形。
-- **v1.1.8**：
-  - 首个稳定基线版（双引擎 AI 降噪、房间去回声、两步校准、人声美化、7 种趣味变声与游戏自动 EQ 切换）。
+清澜 Klara 永久免费开源、无广告、无遥测。如果它帮到了你，欢迎点一颗 **Star** 或请熊猫吃根竹子：
+
+- **爱发电**：[ifdian.net/a/panpanda318](https://ifdian.net/a/panpanda318)
+- **Ko-fi**：[ko-fi.com/panpanda318](https://ko-fi.com/panpanda318)

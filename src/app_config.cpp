@@ -1,4 +1,5 @@
 #include "app_config.h"
+#include "i18n.h"
 
 #include <windows.h>
 #include <shlobj.h>
@@ -8,7 +9,7 @@
 #include <filesystem>
 #include <fstream>
 
-namespace audiohub {
+namespace klara {
 
 namespace fs = std::filesystem;
 
@@ -59,6 +60,14 @@ std::wstring ConfigStore::getLocalEqProfilesDir() {
     return localDir.wstring();
 }
 
+std::wstring ConfigStore::getLocalVoiceProfilesDir() {
+    fs::path exeDir(getExeDirectory());
+    fs::path localDir = exeDir / L"voice_profiles";
+    std::error_code ec;
+    fs::create_directories(localDir, ec);
+    return localDir.wstring();
+}
+
 std::wstring ConfigStore::getConfigFilePath() {
     wchar_t appData[MAX_PATH] = {};
     if (SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_APPDATA, nullptr, 0, appData))) {
@@ -66,13 +75,6 @@ std::wstring ConfigStore::getConfigFilePath() {
         std::error_code ec;
         fs::create_directories(dir, ec);
         fs::path cfgFile = dir / L"settings.ini";
-        // Seamless one-time migration from earlier AudioHubTray config if present
-        if (!fs::exists(cfgFile, ec)) {
-            fs::path legacy = fs::path(appData) / L"AudioHubTray" / L"settings.ini";
-            if (fs::exists(legacy, ec)) {
-                fs::copy_file(legacy, cfgFile, fs::copy_options::none, ec);
-            }
-        }
         return cfgFile.wstring();
     }
     return L"settings.ini";
@@ -82,14 +84,18 @@ bool ConfigStore::load(AppConfig& cfg) {
     std::wstring path = getConfigFilePath();
     std::ifstream in(fs::path(path), std::ios::binary);
     if (!in.is_open()) {
-        // Brand-new user install: trigger first-run spotlight onboarding guide once!
+        // Brand-new user install: auto-match Windows OS language (EN/ZH-CN/ZH-TW/JA/KO, fallback English) & trigger onboarding!
+        cfg.language = detectSystemDefaultLanguage();
         cfg.onboardingDone = false;
         return false;
     }
 
     bool hasOnboardingKey = false;
+    bool hasLanguageKey = false;
 
     cfg.gameProcesses.clear();
+    cfg.eqProfileOrder.clear();
+    cfg.voiceProfileOrder.clear();
     cfg.deviceEqBindings.clear();
     std::string line;
     while (std::getline(in, line)) {
@@ -102,11 +108,18 @@ bool ConfigStore::load(AppConfig& cfg) {
         std::string val = line.substr(eq + 1);
 
         try {
-            if (key == "language") cfg.language = (val == "en-US" || val == "1") ? AppLang::EnUS : AppLang::ZhCN;
+            if (key == "language") {
+                cfg.language = parseLangCode(val);
+                hasLanguageKey = true;
+            }
             else if (key == "dark_theme") cfg.darkTheme = (val != "0");
             else if (key == "eapo_dir") cfg.eapoConfigDir = utf8ToWide(val);
             else if (key == "normal_eq") cfg.normalEqFile = utf8ToWide(val);
             else if (key == "game_eq") cfg.gameEqFile = utf8ToWide(val);
+            else if (key == "eq_order") {
+                std::wstring fn = utf8ToWide(val);
+                if (!fn.empty()) cfg.eqProfileOrder.push_back(std::move(fn));
+            }
             else if (key == "dev_eq") {
                 // Format: <guid_lower>|<normal.txt>|<game.txt>
                 size_t p1 = val.find('|');
@@ -127,6 +140,17 @@ bool ConfigStore::load(AppConfig& cfg) {
                     cfg.gameProcesses.push_back(std::move(g));
                 }
             }
+            else if (key == "game_eq_bind") {
+                // Format: <exe_lower>|<eq_profile.txt>
+                size_t p1 = val.find('|');
+                if (p1 != std::string::npos) {
+                    std::wstring exe = toLower(utf8ToWide(val.substr(0, p1)));
+                    std::wstring eqf = utf8ToWide(val.substr(p1 + 1));
+                    if (!exe.empty() && !eqf.empty()) {
+                        cfg.gameEqBindings[exe] = eqf;
+                    }
+                }
+            }
             else if (key == "mic_auto_start") cfg.micAutoStart = (val == "1");
             else if (key == "capture_id") cfg.captureDeviceId = utf8ToWide(val);
             else if (key == "render_id") cfg.renderDeviceId = utf8ToWide(val);
@@ -142,6 +166,11 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "input_gain_db") cfg.inputGainDb = std::clamp(std::stof(val), -12.0f, 24.0f);
             else if (key == "voice_fx_enabled") cfg.voiceFxEnabled = (val == "1");
             else if (key == "voice_preset_idx") cfg.voicePresetIdx = std::clamp(std::stoi(val), 0, 5);
+            else if (key == "active_voice") cfg.activeVoiceProfile = utf8ToWide(val);
+            else if (key == "voice_order") {
+                std::wstring fn = utf8ToWide(val);
+                if (!fn.empty()) cfg.voiceProfileOrder.push_back(std::move(fn));
+            }
             else if (key == "color_x") cfg.colorX = std::clamp(std::stof(val), -1.0f, 1.0f);
             else if (key == "color_y") cfg.colorY = std::clamp(std::stof(val), -1.0f, 1.0f);
             else if (key == "warmth_amount") cfg.warmthAmount = std::clamp(std::stof(val), 0.0f, 1.0f);
@@ -152,26 +181,61 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "custom_warmth") cfg.customWarmth = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "custom_deesser") cfg.customDeEsser = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "custom_comp") cfg.customComp = std::clamp(std::stof(val), 0.0f, 1.0f);
-            else if (key == "fun_voice_mode") cfg.funVoiceMode = static_cast<FunVoiceMode>(std::clamp(std::stoi(val), 0, 7));
+            else if (key == "fun_voice_mode") {
+                int m = std::stoi(val);
+                cfg.funVoiceMode = (m >= 0 && m <= 6) ? static_cast<FunVoiceMode>(m) : FunVoiceMode::Off;
+            }
             else if (key == "fun_voice_amount") cfg.funVoiceAmount = std::clamp(std::stof(val), 0.1f, 1.0f);
+            else if (key == "fun_amt_2") cfg.funVoiceAmounts[2] = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "fun_amt_3") cfg.funVoiceAmounts[3] = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "fun_amt_4") cfg.funVoiceAmounts[4] = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "fun_amt_5") cfg.funVoiceAmounts[5] = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "fun_amt_6") cfg.funVoiceAmounts[6] = std::clamp(std::stof(val), 0.0f, 1.0f);
+            else if (key == "scream_thresh_db") cfg.screamThreshDb = std::clamp(std::stof(val), -32.0f, -4.0f);
             else if (key == "start_minimized") cfg.startMinimized = (val == "1");
             else if (key == "show_q_factor") cfg.showQFactor = (val != "0");
             else if (key == "onboarding_done") { cfg.onboardingDone = (val == "1"); hasOnboardingKey = true; }
+            else if (key == "hk_sound_cue") cfg.hotkeySoundCue = (val != "0");
+            else if (key.rfind("hk_", 0) == 0 && key.size() == 4 && key[3] >= '0' && key[3] <= '4') {
+                size_t idx = static_cast<size_t>(key[3] - '0');
+                size_t comma = val.find(',');
+                if (comma != std::string::npos) {
+                    uint32_t mods = static_cast<uint32_t>(std::stoul(val.substr(0, comma)));
+                    uint32_t vk = static_cast<uint32_t>(std::stoul(val.substr(comma + 1)));
+                    cfg.hotkeys[idx] = HotkeyBinding{mods & 0x0Fu, vk & 0xFFu};
+                }
+            }
         } catch (...) {
         }
     }
     if (!hasOnboardingKey) cfg.onboardingDone = true;
 
-    // Seamless migration from legacy personal preset names to official Klara_normal.txt / Klara_game.txt
+    // Seamless migration from legacy preset names to official Klara_Normal / Klara_Game_Balanced
     std::error_code ec;
     fs::path eqDir(getLocalEqProfilesDir());
-    if (toLower(cfg.normalEqFile) == L"apo_yuandao_normal.txt" &&
-        !fs::exists(eqDir / cfg.normalEqFile, ec) && fs::exists(eqDir / L"Klara_normal.txt", ec)) {
-        cfg.normalEqFile = L"Klara_normal.txt";
+    auto migrateEqName = [&](std::wstring& name) {
+        std::wstring low = toLower(name);
+        if ((low == L"apo_yuandao_normal.txt" || low == L"klara_normal.txt" || low == L"klara_normal3.txt") &&
+            fs::exists(eqDir / L"Klara_Normal.txt", ec)) {
+            name = L"Klara_Normal.txt";
+        } else if (low == L"klara_normal2.txt" && fs::exists(eqDir / L"Klara_Normal_Beat.txt", ec)) {
+            name = L"Klara_Normal_Beat.txt";
+        } else if ((low == L"apo_yuandao_e9.txt" || low == L"klara_game.txt") &&
+                   !fs::exists(eqDir / name, ec) && fs::exists(eqDir / L"Klara_Game_Balanced.txt", ec)) {
+            name = L"Klara_Game_Balanced.txt";
+        }
+    };
+    migrateEqName(cfg.normalEqFile);
+    migrateEqName(cfg.gameEqFile);
+    for (auto& kv : cfg.deviceEqBindings) {
+        migrateEqName(kv.second.normalEq);
+        migrateEqName(kv.second.gameEq);
     }
-    if (toLower(cfg.gameEqFile) == L"apo_yuandao_e9.txt" &&
-        !fs::exists(eqDir / cfg.gameEqFile, ec) && fs::exists(eqDir / L"Klara_game.txt", ec)) {
-        cfg.gameEqFile = L"Klara_game.txt";
+    if (!hasLanguageKey) {
+        cfg.language = detectSystemDefaultLanguage();
+    }
+    for (auto& kv : cfg.gameEqBindings) {
+        migrateEqName(kv.second);
     }
     return true;
 }
@@ -182,11 +246,14 @@ bool ConfigStore::save(const AppConfig& cfg) {
     if (!out.is_open()) return false;
 
     out << "# Klara Configuration v1.5 (UTF-8)\n";
-    out << "language=" << (cfg.language == AppLang::EnUS ? "en-US" : "zh-CN") << "\n";
+    out << "language=" << langCode(cfg.language) << "\n";
     out << "dark_theme=" << (cfg.darkTheme ? "1" : "0") << "\n";
     out << "eapo_dir=" << wideToUtf8(cfg.eapoConfigDir) << "\n";
     out << "normal_eq=" << wideToUtf8(cfg.normalEqFile) << "\n";
     out << "game_eq=" << wideToUtf8(cfg.gameEqFile) << "\n";
+    for (const auto& fn : cfg.eqProfileOrder) {
+        out << "eq_order=" << wideToUtf8(fn) << "\n";
+    }
     for (const auto& kv : cfg.deviceEqBindings) {
         out << "dev_eq=" << wideToUtf8(kv.first) << "|" << wideToUtf8(kv.second.normalEq)
             << "|" << wideToUtf8(kv.second.gameEq) << "\n";
@@ -194,6 +261,11 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "eq_mode_v2=" << static_cast<int>(cfg.eqMode) << "\n";
     for (const auto& g : cfg.gameProcesses) {
         out << "game=" << wideToUtf8(g) << "\n";
+    }
+    for (const auto& kv : cfg.gameEqBindings) {
+        if (!kv.first.empty() && !kv.second.empty()) {
+            out << "game_eq_bind=" << wideToUtf8(kv.first) << "|" << wideToUtf8(kv.second) << "\n";
+        }
     }
     out << "mic_auto_start=" << (cfg.micAutoStart ? "1" : "0") << "\n";
     out << "capture_id=" << wideToUtf8(cfg.captureDeviceId) << "\n";
@@ -210,6 +282,10 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "input_gain_db=" << cfg.inputGainDb << "\n";
     out << "voice_fx_enabled=" << (cfg.voiceFxEnabled ? "1" : "0") << "\n";
     out << "voice_preset_idx=" << cfg.voicePresetIdx << "\n";
+    out << "active_voice=" << wideToUtf8(cfg.activeVoiceProfile) << "\n";
+    for (const auto& fn : cfg.voiceProfileOrder) {
+        out << "voice_order=" << wideToUtf8(fn) << "\n";
+    }
     out << "color_x=" << cfg.colorX << "\n";
     out << "color_y=" << cfg.colorY << "\n";
     out << "warmth_amount=" << cfg.warmthAmount << "\n";
@@ -222,9 +298,19 @@ bool ConfigStore::save(const AppConfig& cfg) {
     out << "custom_comp=" << cfg.customComp << "\n";
     out << "fun_voice_mode=" << static_cast<int>(cfg.funVoiceMode) << "\n";
     out << "fun_voice_amount=" << cfg.funVoiceAmount << "\n";
+    for (int i = 2; i <= 6; ++i) {
+        out << "fun_amt_" << i << "=" << cfg.funVoiceAmounts[static_cast<size_t>(i)] << "\n";
+    }
+    out << "scream_thresh_db=" << cfg.screamThreshDb << "\n";
     out << "start_minimized=" << (cfg.startMinimized ? "1" : "0") << "\n";
     out << "show_q_factor=" << (cfg.showQFactor ? "1" : "0") << "\n";
     out << "onboarding_done=" << (cfg.onboardingDone ? "1" : "0") << "\n";
+    out << "hk_sound_cue=" << (cfg.hotkeySoundCue ? "1" : "0") << "\n";
+    for (size_t i = 0; i < cfg.hotkeys.size(); ++i) {
+        if (cfg.hotkeys[i].vk != 0) {
+            out << "hk_" << i << "=" << cfg.hotkeys[i].mods << "," << cfg.hotkeys[i].vk << "\n";
+        }
+    }
     return out.good();
 }
 
@@ -251,6 +337,17 @@ bool ConfigStore::exportBundle(const AppConfig& cfg, const std::wstring& eqDir, 
             out << eqIn.rdbuf() << "\n";
         }
     }
+    fs::path voiceDir(getLocalVoiceProfilesDir());
+    if (fs::is_directory(voiceDir, ec)) {
+        for (const auto& entry : fs::directory_iterator(voiceDir, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            if (toLower(entry.path().extension().wstring()) != L".txt") continue;
+            std::ifstream vIn(entry.path(), std::ios::binary);
+            if (!vIn.is_open()) continue;
+            out << "[VOICE_PROFILE:" << wideToUtf8(entry.path().filename().wstring()) << "]\n";
+            out << vIn.rdbuf() << "\n";
+        }
+    }
     return out.good();
 }
 
@@ -262,6 +359,7 @@ bool ConfigStore::importBundle(AppConfig& cfg, const std::wstring& eqDir, const 
     std::string section;
     std::string settingsBuf;
     std::vector<std::pair<std::string, std::string>> eqFiles;
+    std::vector<std::pair<std::string, std::string>> voiceFiles;
 
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -280,20 +378,42 @@ bool ConfigStore::importBundle(AppConfig& cfg, const std::wstring& eqDir, const 
             }
             continue;
         }
+        if (line.rfind("[VOICE_PROFILE:", 0) == 0 && line.back() == ']') {
+            std::string fname = line.substr(15, line.size() - 16);
+            if (!fname.empty() && fname.find("..") == std::string::npos &&
+                fname.find('/') == std::string::npos && fname.find('\\') == std::string::npos) {
+                voiceFiles.emplace_back(fname, "");
+                section = "VOICE";
+            } else {
+                section.clear();
+            }
+            continue;
+        }
         if (section == "SETTINGS") {
             settingsBuf += line + "\n";
         } else if (section == "EQ" && !eqFiles.empty()) {
             eqFiles.back().second += line + "\n";
+        } else if (section == "VOICE" && !voiceFiles.empty()) {
+            voiceFiles.back().second += line + "\n";
         }
     }
 
-    if (settingsBuf.empty() && eqFiles.empty()) return false;
+    if (settingsBuf.empty() && eqFiles.empty() && voiceFiles.empty()) return false;
 
     std::error_code ec;
     fs::create_directories(fs::path(eqDir), ec);
     for (const auto& kv : eqFiles) {
         std::ofstream eqOut(fs::path(eqDir) / utf8ToWide(kv.first), std::ios::binary | std::ios::trunc);
         if (eqOut.is_open()) eqOut.write(kv.second.data(), static_cast<std::streamsize>(kv.second.size()));
+    }
+
+    if (!voiceFiles.empty()) {
+        fs::path voiceDir(getLocalVoiceProfilesDir());
+        fs::create_directories(voiceDir, ec);
+        for (const auto& kv : voiceFiles) {
+            std::ofstream vOut(voiceDir / utf8ToWide(kv.first), std::ios::binary | std::ios::trunc);
+            if (vOut.is_open()) vOut.write(kv.second.data(), static_cast<std::streamsize>(kv.second.size()));
+        }
     }
 
     if (!settingsBuf.empty()) {
@@ -321,9 +441,6 @@ bool ConfigStore::setAutoRunEnabled(bool enable) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
         return false;
     }
-    // Remove legacy AudioHubTray autorun entry if it exists
-    RegDeleteValueW(key, L"AudioHubTray");
-
     LONG res = ERROR_SUCCESS;
     if (enable) {
         wchar_t exePath[MAX_PATH] = {};
@@ -340,4 +457,4 @@ bool ConfigStore::setAutoRunEnabled(bool enable) {
     return (res == ERROR_SUCCESS);
 }
 
-} // namespace audiohub
+} // namespace klara

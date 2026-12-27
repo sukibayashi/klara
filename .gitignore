@@ -1,5 +1,6 @@
 # Build artifacts
 build/
+dist/
 *.exe
 *.dll
 *.obj
@@ -11,10 +12,17 @@ build/
 # User personal backups & downloaded headphone presets (keep default Klara presets tracked)
 *.klara
 eq_profiles/*.txt
-!eq_profiles/Klara_normal.txt
-!eq_profiles/Klara_game.txt
+!eq_profiles/Klara_Normal.txt
+!eq_profiles/Klara_Normal_Beat.txt
+!eq_profiles/Klara_Game_Balanced.txt
+!eq_profiles/Klara_Game_Footstep.txt
+!eq_profiles/Klara_Game_APEX.txt
+!eq_profiles/Klara_Game_Overwatch.txt
+voice_profiles/*.txt
 
-# IDE & OS temporary files
+# IDE, AI local guardrails & OS temporary files
+.agents/
+scripts/klara_stop_hook.py
 .vs/
 .vscode/
 *.user

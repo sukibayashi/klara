@@ -10,7 +10,7 @@
 #include <sstream>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 namespace fs = std::filesystem;
 
@@ -260,8 +260,16 @@ bool AppUpdater::checkLatestRelease(const std::string& currentVersion, UpdateRel
     outInfo.latestVersion = (tag[0] == 'v' || tag[0] == 'V') ? tag.substr(1) : tag;
     outInfo.releaseUrl = relUrl;
     outInfo.exeDownloadUrl = "https://github.com/sukibayashi/klara/releases/download/" + tag + "/Klara.exe";
-    outInfo.releaseNotes = "GitHub Release " + tag + " is ready to install.\n"
-                           "Click \"Download & Restart\" to download Klara.exe and upgrade automatically.";
+
+    // Fetch exact bilingual RELEASE_NOTES.md directly from raw GitHub / jsDelivr (ZERO API rate limit!)
+    std::wstring wTag = ConfigStore::utf8ToWide(tag);
+    std::string rawNotes;
+    if (httpGetToString(L"https://raw.githubusercontent.com/sukibayashi/klara/" + wTag + L"/RELEASE_NOTES.md", rawNotes, 6000) ||
+        httpGetToString(L"https://cdn.jsdelivr.net/gh/sukibayashi/klara@" + wTag + L"/RELEASE_NOTES.md", rawNotes, 6000)) {
+        outInfo.releaseNotes = std::move(rawNotes);
+    } else {
+        outInfo.releaseNotes = "## 简体中文\n\n发现新版本 " + tag + "，点击下方按钮即可自动下载并重启更新。\n\n---\n\n## English\n\nKlara " + tag + " is ready to install. Click \"Download & Restart\" to upgrade automatically.";
+    }
     outInfo.hasUpdate = (compareVersions(outInfo.latestVersion, currentVersion) > 0);
     return true;
 }
@@ -418,4 +426,4 @@ bool AppUpdater::launchRestartAndApplyUpdate(const std::wstring& downloadedExePa
     return true;
 }
 
-} // namespace audiohub
+} // namespace klara

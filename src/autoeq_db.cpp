@@ -14,7 +14,7 @@
 #include <sstream>
 #include <unordered_map>
 
-namespace audiohub {
+namespace klara {
 
 namespace fs = std::filesystem;
 
@@ -55,7 +55,15 @@ void parseIndexMarkdown(const std::string& md, std::vector<AutoEqEntry>& outEntr
 
         std::string src;
         size_t sl = url.find('/');
-        if (sl != std::string::npos) src = url.substr(0, sl);
+        if (sl != std::string::npos) {
+            src = url.substr(0, sl);
+            // Decode URL-encoded spaces (e.g. "Super%20Review" -> "Super Review") for clean display
+            size_t pos = 0;
+            while ((pos = src.find("%20", pos)) != std::string::npos) {
+                src.replace(pos, 3, " ");
+                pos += 1;
+            }
+        }
 
         int prio = sourcePriority(url);
         std::string key = toLowerAscii(name);
@@ -204,15 +212,17 @@ bool AutoEqDb::loadOrFetchIndex(std::vector<AutoEqEntry>& outEntries, bool force
     }
 
     if (md.size() < 2000) {
-        // Primary: user's own fork sukibayashi/AutoEq via jsDelivr China-friendly CDN -> GitHub raw -> upstream mirror
-        const wchar_t* urls[4] = {
+        // China-friendly multi-CDN failover (Fastly -> Gcore -> jsDelivr main -> GitHub raw) + upstream fallback
+        const wchar_t* urls[6] = {
+            L"https://fastly.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/INDEX.md",
+            L"https://gcore.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/INDEX.md",
             L"https://cdn.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/INDEX.md",
+            L"https://fastly.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/INDEX.md",
             L"https://raw.githubusercontent.com/sukibayashi/AutoEq/master/results/INDEX.md",
-            L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/INDEX.md",
             L"https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/INDEX.md"
         };
         for (const wchar_t* u : urls) {
-            if (AppUpdater::httpGetToString(u, md, 9000) && md.size() > 2000) {
+            if (AppUpdater::httpGetToString(u, md, 4800) && md.size() > 2000) {
                 std::ofstream out(cachePath, std::ios::binary | std::ios::trunc);
                 if (out.is_open()) out.write(md.data(), static_cast<std::streamsize>(md.size()));
                 break;
@@ -334,17 +344,19 @@ bool AutoEqDb::fetchProfile(const AutoEqEntry& entry, EqProfile& outNormalEq, st
     }
     std::wstring fileNamed = lastSeg + L"%20ParametricEQ.txt";
 
-    // Primary: user's own sukibayashi/AutoEq fork (jsDelivr CDN -> GitHub raw), with upstream mirror + bare filename fallback
-    std::wstring urls[6] = {
+    // China-friendly multi-CDN failover (Fastly -> Gcore -> jsDelivr -> GitHub raw) + upstream mirror & bare fallback
+    std::wstring urls[8] = {
+        L"https://fastly.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/" + fileNamed,
+        L"https://gcore.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/" + fileNamed,
         L"https://cdn.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/" + fileNamed,
+        L"https://fastly.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/" + fileNamed,
         L"https://raw.githubusercontent.com/sukibayashi/AutoEq/master/results/" + relW + L"/" + fileNamed,
-        L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/" + fileNamed,
         L"https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/" + relW + L"/" + fileNamed,
-        L"https://cdn.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/ParametricEQ.txt",
-        L"https://cdn.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/ParametricEQ.txt"
+        L"https://fastly.jsdelivr.net/gh/sukibayashi/AutoEq@master/results/" + relW + L"/ParametricEQ.txt",
+        L"https://fastly.jsdelivr.net/gh/jaakkopasanen/AutoEq@master/results/" + relW + L"/ParametricEQ.txt"
     };
     for (const auto& u : urls) {
-        if (AppUpdater::httpGetToString(u, eqText, 9000) && eqText.find("Filter") != std::string::npos) {
+        if (AppUpdater::httpGetToString(u, eqText, 4800) && eqText.find("Filter") != std::string::npos) {
             if (parseEqTextIntoProfile(eqText, fname, outNormalEq)) return true;
         }
     }
@@ -366,15 +378,18 @@ EqProfile AutoEqDb::deriveGameEqFromNormal(const EqProfile& normalEq, const std:
         game.bands.resize(8);
     }
 
-    // Klara FPS Game Delta (derived from Klara_normal -> Klara_game):
-    // 1) Tighten sub/muddy bass (-4.0 dB LS @ 110 Hz) so explosions don't drown out footsteps
-    // 2) Boost footstep & reload detail (+2.8 dB @ 2500 Hz, +3.6 dB @ 4200 Hz)
-    // 3) Soften piercing gunfire sibilance (-2.5 dB @ 6800 Hz)
-    const EqBand fpsDelta[4] = {
-        {true, EqFilterType::LS, 110.0f,  -4.0f, 0.71f},
-        {true, EqFilterType::PK, 2500.0f, +2.8f, 1.15f},
-        {true, EqFilterType::PK, 4200.0f, +3.6f, 1.40f},
-        {true, EqFilterType::PK, 6800.0f, -2.5f, 2.20f}
+    // Klara_Game_Balanced 6-band FPS Delta (acoustically validated on tactical FPS + teammate comms):
+    // 1) Clean low-end masking (-4.0 dB LS @ 105 Hz) while keeping 250-630 Hz teammate voice warmth natural (-1.0 dB @ 250 Hz)
+    // 2) Lift teammate speech clarity & mid footsteps (+1.0 dB @ 1200 Hz)
+    // 3) Smooth wide plateau for footsteps, abilities & surface texture (+2.6 dB @ 2600 Hz, +2.8 dB @ 4600 Hz)
+    // 4) Gentle gunfire fatigue guard at 7600 Hz (-1.8 dB, Q 1.80) without cutting 5.5-6.5 kHz footstep detail
+    const EqBand fpsDelta[6] = {
+        {true, EqFilterType::LS,  105.0f, -4.0f, 0.71f},
+        {true, EqFilterType::PK,  250.0f, -1.0f, 1.10f},
+        {true, EqFilterType::PK, 1200.0f, +1.0f, 1.00f},
+        {true, EqFilterType::PK, 2600.0f, +2.6f, 0.95f},
+        {true, EqFilterType::PK, 4600.0f, +2.8f, 1.25f},
+        {true, EqFilterType::PK, 7600.0f, -1.8f, 1.80f}
     };
 
     for (const auto& d : fpsDelta) {
@@ -419,4 +434,4 @@ std::wstring AutoEqDb::makeSafeFileStem(const std::string& displayName) {
     return ConfigStore::utf8ToWide(safe);
 }
 
-} // namespace audiohub
+} // namespace klara

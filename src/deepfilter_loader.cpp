@@ -7,7 +7,7 @@
 #include <cstring>
 #include <filesystem>
 
-namespace audiohub {
+namespace klara {
 
 namespace {
 
@@ -70,11 +70,11 @@ struct DeepFilterLoader::Impl {
     int pfBetaPort = -1;
 
     LADSPA_Data attenLim = 100.0f;
-    LADSPA_Data minThresh = -10.0f;
-    LADSPA_Data maxErb = 30.0f;
-    LADSPA_Data maxDf = 20.0f;
+    LADSPA_Data minThresh = -15.0f;
+    LADSPA_Data maxErb = 35.0f;
+    LADSPA_Data maxDf = 25.0f;
     LADSPA_Data minBuf = 2.0f; // 20ms internal buffer prevents variable-callback drop clicks
-    LADSPA_Data pfBeta = 0.02f;
+    LADSPA_Data pfBeta = 0.025f;
 
     std::vector<float> inScratch;
     std::vector<float> outScratch;
@@ -197,10 +197,11 @@ void DeepFilterLoader::process(const float* inMono, float* outMono, int numSampl
     }
 
     strength = std::clamp(strength, 0.0f, 1.0f);
-    // Map 0..100% strength to 0..100 dB attenuation limit (note: at 100%, use 99.5dB so DeepFilterNet applies full attenuation cleanly)
-    impl_->attenLim = (strength >= 0.99f) ? 99.5f : (strength * 98.0f);
-    // Gentle post-filter beta (0.0 .. 0.025) sharpens residual keyboard/fan removal
-    impl_->pfBeta = strength * 0.022f;
+    // Perceptually smooth logarithmic mapping (dB): gentle at 20-40% (preserves far speech),
+    // clean balanced at 55-75%, full broadcast isolation at 90-100%.
+    impl_->attenLim = (strength >= 0.99f) ? 99.5f : (100.0f * std::pow(strength, 1.55f));
+    // Post-filter beta (0.0 .. 0.042) cleans crisp residual keyboard/mouse transients
+    impl_->pfBeta = 0.042f * std::pow(strength, 1.25f);
 
     impl_->inScratch.assign(inMono, inMono + numSamples);
     impl_->outScratch.resize(static_cast<size_t>(numSamples));
@@ -212,4 +213,4 @@ void DeepFilterLoader::process(const float* inMono, float* outMono, int numSampl
     std::memcpy(outMono, impl_->outScratch.data(), static_cast<size_t>(numSamples) * sizeof(float));
 }
 
-} // namespace audiohub
+} // namespace klara

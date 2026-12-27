@@ -5,7 +5,7 @@
 #include <atomic>
 #include <string>
 
-namespace audiohub {
+namespace klara {
 
 struct UpdateReleaseInfo {
     bool hasUpdate = false;
@@ -18,9 +18,10 @@ struct UpdateReleaseInfo {
 
 class AppUpdater {
 public:
-    static constexpr const char* kCurrentVersion = "1.4.4";
+    static constexpr const char* kCurrentVersion = "1.4.5";
     static constexpr const wchar_t* kGithubRepoUrl = L"https://github.com/sukibayashi/klara";
-    static constexpr const wchar_t* kBilibiliUrl = L"https://space.bilibili.com/290636";
+    static constexpr const wchar_t* kKofiUrl = L"https://ko-fi.com/panpanda318";
+    static constexpr const wchar_t* kAfdianUrl = L"https://ifdian.net/a/panpanda318";
 
     // Compares semantic version "1.4.0" vs "1.3.9" -> returns >0 if a > b
     static int compareVersions(const std::string& a, const std::string& b);
@@ -42,4 +43,4 @@ public:
     static bool launchRestartAndApplyUpdate(const std::wstring& downloadedExePath, DWORD currentPid);
 };
 
-} // namespace audiohub
+} // namespace klara

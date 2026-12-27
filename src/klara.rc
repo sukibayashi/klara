@@ -1,0 +1,33 @@
+#include <winresrc.h>
+
+// Primary application icon displayed in Explorer, Desktop, Taskbar, Start Menu, and Alt+Tab
+101 ICON "..\\assets\\klara.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,4,5,0
+ PRODUCTVERSION 1,4,5,0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "panpanda318 (Open Source)"
+            VALUE "FileDescription",  "Klara Audio Studio - System EQ & AI Microphone Studio"
+            VALUE "FileVersion",      "1.4.5.0"
+            VALUE "InternalName",     "Klara"
+            VALUE "LegalCopyright",   "Copyright (C) 2026 panpanda318. MIT License."
+            VALUE "OriginalFilename", "Klara.exe"
+            VALUE "ProductName",      "Klara Audio Studio"
+            VALUE "ProductVersion",   "1.4.5.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

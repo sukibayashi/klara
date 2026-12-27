@@ -8,7 +8,7 @@
 #include <thread>
 #include <vector>
 
-namespace audiohub {
+namespace klara {
 
 struct AudioDeviceInfo {
     std::wstring id;
@@ -18,7 +18,7 @@ struct AudioDeviceInfo {
 
 enum class InputChannelMode : int {
     AutoMix = 0,   // (L + R) * 0.5 (or mono)
-    LeftOnly = 1,  // Ch 1 only (recommended for Focusrite Solo/2i2 mic on Input 1)
+    LeftOnly = 1,  // Ch 1 only (recommended for mono XLR audio interfaces on Input 1)
     RightOnly = 2  // Ch 2 only
 };
 
@@ -103,4 +103,4 @@ private:
     std::thread monitorRenderThread_;
 };
 
-} // namespace audiohub
+} // namespace klara
