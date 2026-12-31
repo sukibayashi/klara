@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   build-win64:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -19,8 +19,12 @@ jobs:
       - name: Configure & Build Release x64 (MSVC)
         shell: pwsh
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64
+          $ErrorActionPreference = 'Stop'
+          cmake --version
+          cmake -S . -B build -A x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "build\Release\Klara.exe"        "Klara.exe"        -Force
           Copy-Item "build\Release\KlaraEngine.dll"  "KlaraEngine.dll"  -Force
           Copy-Item "build\Release\Uninstall.exe"    "Uninstall.exe"    -Force
@@ -65,26 +69,28 @@ jobs:
             choco install innosetup -y --no-progress
           }
           $islDir = "C:\Program Files (x86)\Inno Setup 6\Languages"
-          $extraLangs = @{
-            "ChineseSimplified.isl"  = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseSimplified.isl"
-            "ChineseTraditional.isl" = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Unofficial/ChineseTraditional.isl"
-            "Japanese.isl"           = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Japanese.isl"
-            "Korean.isl"             = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Korean.isl"
-          }
+          $extraLangs = @(
+            @{ File = "ChineseSimplified.isl";  Key = "chinesesimplified";  Url = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseSimplified.isl" },
+            @{ File = "ChineseTraditional.isl"; Key = "chinesetraditional"; Url = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/ChineseTraditional.isl" },
+            @{ File = "Japanese.isl";           Key = "japanese";           Url = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Japanese.isl" },
+            @{ File = "Korean.isl";             Key = "korean";             Url = "https://raw.githubusercontent.com/jrsoftware/issrc/main/Files/Languages/Korean.isl" }
+          )
           $issPath = "installer\klara.iss"
           $issContent = Get-Content $issPath -Raw
-          foreach ($kv in $extraLangs.GetEnumerator()) {
-            $dst = Join-Path $islDir $kv.Key
+          foreach ($item in $extraLangs) {
+            $dst = Join-Path $islDir $item.File
             if (-not (Test-Path $dst)) {
               try {
-                Invoke-WebRequest -Uri $kv.Value -OutFile $dst -TimeoutSec 30
+                Invoke-WebRequest -Uri $item.Url -OutFile $dst -TimeoutSec 30
               } catch {
-                Write-Warning "Could not fetch $($kv.Key), removing optional language line"
+                Write-Warning "Could not fetch $($item.File), removing optional language entries"
               }
             }
             if (-not (Test-Path $dst)) {
-              $escaped = [regex]::Escape($kv.Key)
-              $issContent = [regex]::Replace($issContent, "(?m)^.*$escaped.*\r?\n?", "")
+              $escFile = [regex]::Escape($item.File)
+              $escKey = [regex]::Escape($item.Key)
+              $issContent = [regex]::Replace($issContent, "(?m)^.*$escFile.*\r?\n?", "")
+              $issContent = [regex]::Replace($issContent, "(?m)^$escKey\..*\r?\n?", "")
             }
           }
           Set-Content -Path $issPath -Value $issContent -Encoding UTF8
