@@ -124,7 +124,6 @@ jobs:
           path: |
             dist\Klara_*_Setup.exe
             dist\Klara_*_Win64.zip
-            dist\Klara\Klara.exe
             dist\SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -136,5 +135,4 @@ jobs:
           files: |
             dist\Klara_*_Setup.exe
             dist\Klara_*_Win64.zip
-            dist\Klara\Klara.exe
             dist\SHA256SUMS.txt

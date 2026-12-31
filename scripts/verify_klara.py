@@ -451,6 +451,8 @@ def check_versions_docs_and_release():
         fail("release", "release.yml must run scripts/download_deepfilter.ps1 to bundle DeepFilterNet3")
     if "body_path: RELEASE_NOTES.md" not in rel_yml:
         fail("release", "release.yml must use body_path: RELEASE_NOTES.md for 5-language release notes")
+    if "dist\\Klara\\Klara.exe" in rel_yml:
+        fail("release", "release.yml should only publish Setup.exe, Win64.zip, and SHA256SUMS.txt (no standalone bare Klara.exe)")
     iss_txt = read_utf8(os.path.join(REPO, "installer", "klara.iss"))
     if "Uninstall.exe" not in iss_txt or "{localappdata}\\Programs\\Klara" not in iss_txt:
         fail("release", "installer/klara.iss must install to {localappdata}\\Programs\\Klara and delegate uninstall to Uninstall.exe")
