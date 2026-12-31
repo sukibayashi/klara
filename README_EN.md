@@ -15,7 +15,7 @@
 [![GPU](https://img.shields.io/badge/Idle%20GPU-0%25%20%7C%20~12%20MB%20RAM-10b981?style=flat-square)](#highlights)
 [![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](THIRD_PARTY_LICENSES.md)
 
-[Website](https://sukibayashi.github.io/klara/) · [Download Latest](https://github.com/sukibayashi/klara/releases/latest) · [Screenshots](#screenshots) · [Mic Setup Guide](#ai-microphone-setup-guide-vb-audio-virtual-cable) · [Tech Specs](#technical-specifications-for-power-users) · [Support](#support-development)
+[Website](https://sukibayashi.github.io/klara/) · [Download Latest](https://github.com/sukibayashi/klara/releases/latest) · [Screenshots](#screenshots) · [Mic Setup Guide](#ai-microphone-setup-guide-vb-audio-virtual-cable) · [Tech Specs](#technical-specifications) · [Support](#support-development)
 
 <br/>
 
@@ -87,7 +87,7 @@ Headphone & speaker tuning works **right out of the box**. To send AI noise remo
 
 ---
 
-## Technical Specifications (For Power Users)
+## Technical Specifications
 
 <details>
 <summary>Expand architecture, DSP pipeline, anti-cheat compliance & build instructions</summary>

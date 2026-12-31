@@ -14,7 +14,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-475569?style=flat-square)](#クイックスタート)
 [![GPU](https://img.shields.io/badge/Idle%20GPU-0%25%20%7C%20~12%20MB%20RAM-10b981?style=flat-square)](#主な特徴)
 
-[公式サイト](https://sukibayashi.github.io/klara/) · [最新版をダウンロード](https://github.com/sukibayashi/klara/releases/latest) · [スクリーンショット](#スクリーンショット) · [マイク設定ガイド](#右側-ai-マイク設定ガイドvb-audio-virtual-cable) · [技術仕様](#技術仕様上級者開発者向け) · [応援する](#開発を応援する)
+[公式サイト](https://sukibayashi.github.io/klara/) · [最新版をダウンロード](https://github.com/sukibayashi/klara/releases/latest) · [スクリーンショット](#スクリーンショット) · [マイク設定ガイド](#右側-ai-マイク設定ガイドvb-audio-virtual-cable) · [技術仕様](#技術仕様) · [応援する](#開発を応援する)
 
 <br/>
 
@@ -79,7 +79,7 @@
 
 ---
 
-## 技術仕様（上級者・開発者向け）
+## 技術仕様
 
 <details>
 <summary>アーキテクチャ・DSP パイプライン・アンチチート設計を表示</summary>

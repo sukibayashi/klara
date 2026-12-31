@@ -15,7 +15,7 @@
 [![GPU](https://img.shields.io/badge/Idle%20GPU-0%25%20%7C%20~12%20MB%20RAM-10b981?style=flat-square)](#核心体验)
 [![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](THIRD_PARTY_LICENSES.md)
 
-[官方网站](https://sukibayashi.github.io/klara/) · [下载最新版](https://github.com/sukibayashi/klara/releases/latest) · [功能预览](#界面预览) · [麦克风 3 步配置](#开启右侧-ai-降噪麦克风vb-audio-virtual-cable) · [技术规格](#技术规格写给进阶与极客玩家) · [赞助支持](#支持作者)
+[官方网站](https://sukibayashi.github.io/klara/) · [下载最新版](https://github.com/sukibayashi/klara/releases/latest) · [功能预览](#界面预览) · [麦克风 3 步配置](#开启右侧-ai-降噪麦克风vb-audio-virtual-cable) · [技术规格](#技术规格) · [赞助支持](#支持作者)
 
 <br/>
 
@@ -87,7 +87,7 @@
 
 ---
 
-## 技术规格（写给进阶与极客玩家）
+## 技术规格
 
 <details>
 <summary>展开查看底层架构、DSP 管线、反作弊合规与源码构建说明</summary>

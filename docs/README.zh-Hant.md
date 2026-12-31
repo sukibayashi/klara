@@ -14,7 +14,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-475569?style=flat-square)](#快速開始)
 [![GPU](https://img.shields.io/badge/Idle%20GPU-0%25%20%7C%20~12%20MB%20RAM-10b981?style=flat-square)](#核心體驗)
 
-[官方網站](https://sukibayashi.github.io/klara/) · [下載最新版](https://github.com/sukibayashi/klara/releases/latest) · [介面預覽](#介面預覽) · [麥克風 3 步教學](#開啟右側-ai-降噪麥克風vb-audio-virtual-cable) · [技術規格](#技術規格寫給進階與極客玩家) · [贊助支持](#贊助支持)
+[官方網站](https://sukibayashi.github.io/klara/) · [下載最新版](https://github.com/sukibayashi/klara/releases/latest) · [介面預覽](#介面預覽) · [麥克風 3 步教學](#開啟右側-ai-降噪麥克風vb-audio-virtual-cable) · [技術規格](#技術規格) · [贊助支持](#贊助支持)
 
 <br/>
 
@@ -86,7 +86,7 @@
 
 ---
 
-## 技術規格（寫給進階與極客玩家）
+## 技術規格
 
 <details>
 <summary>展開檢視底層架構、DSP 管線、反作弊合規與原始碼建置說明</summary>

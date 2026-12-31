@@ -14,7 +14,7 @@
 [![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-475569?style=flat-square)](#빠른-시작)
 [![GPU](https://img.shields.io/badge/Idle%20GPU-0%25%20%7C%20~12%20MB%20RAM-10b981?style=flat-square)](#핵심-기능)
 
-[공식 웹사이트](https://sukibayashi.github.io/klara/) · [최신 버전 다운로드](https://github.com/sukibayashi/klara/releases/latest) · [스크린샷](#스크린샷) · [마이크 3단계 가이드](#우측-ai-마이크-설정-가이드vb-audio-virtual-cable) · [기술 사양](#기술-사양파워-유저--개발자용) · [후원하기](#개발-후원하기)
+[공식 웹사이트](https://sukibayashi.github.io/klara/) · [최신 버전 다운로드](https://github.com/sukibayashi/klara/releases/latest) · [스크린샷](#스크린샷) · [마이크 3단계 가이드](#우측-ai-마이크-설정-가이드vb-audio-virtual-cable) · [기술 사양](#기술-사양) · [후원하기](#개발-후원하기)
 
 <br/>
 
@@ -79,7 +79,7 @@
 
 ---
 
-## 기술 사양 (파워 유저 · 개발자용)
+## 기술 사양
 
 <details>
 <summary>아키텍처, DSP 파이프라인 및 안티치트 설계 펼치기</summary>
