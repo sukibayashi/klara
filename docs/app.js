@@ -307,15 +307,54 @@ function updateLocalizedImages(lang, theme) {
 function syncGameWaveChannel() {
   const section = document.querySelector(".game-stage-section");
   const wave = document.querySelector(".game-wave-svg");
-  const desc = section?.querySelector(".sec-desc");
-  const list = section?.querySelector(".clean-list");
-  if (!section || !wave || !desc || !list) return;
+  if (!section || !wave) return;
   const secRect = section.getBoundingClientRect();
-  const descRect = desc.getBoundingClientRect();
-  const listRect = list.getBoundingClientRect();
-  if (secRect.height <= 0 || listRect.top <= descRect.bottom) return;
-  const midY = (descRect.bottom + listRect.top) * 0.5 - secRect.top;
-  wave.style.top = `${Math.round(midY)}px`;
+  if (secRect.height <= 0) return;
+
+  const isPortrait = window.innerWidth <= 960;
+  const clipLeft = document.querySelector("#clipWaveLeft rect");
+  const clipRight = document.querySelector("#clipWaveRight rect");
+  const pulseBlue = document.getElementById("gamePulseBlue");
+  const pulseOrange = document.getElementById("gamePulseOrange");
+  const gradStops = document.querySelectorAll("#gameWaveGrad stop");
+
+  if (isPortrait) {
+    // Portrait Tablet/Mobile: center the wave behind the scaled centered modal so Blue enters left & Orange emerges right seamlessly
+    const media = section.querySelector(".game-media");
+    if (media) {
+      const mRect = media.getBoundingClientRect();
+      const midY = (mRect.top + mRect.bottom) * 0.5 - secRect.top;
+      wave.style.top = `${Math.round(midY)}px`;
+    }
+    if (clipLeft) clipLeft.setAttribute("width", "720");
+    if (clipRight) { clipRight.setAttribute("x", "720"); clipRight.setAttribute("width", "720"); }
+    if (pulseBlue) pulseBlue.setAttribute("x2", "740");
+    if (pulseOrange) pulseOrange.setAttribute("x1", "700");
+    if (gradStops.length >= 5) {
+      gradStops[1].setAttribute("offset", "45%");
+      gradStops[2].setAttribute("offset", "55%");
+    }
+  } else {
+    // Desktop: center wave inside the corridor between right-column .sec-desc and .clean-list (handoff hidden behind left-column modal)
+    const desc = section.querySelector(".sec-desc");
+    const list = section.querySelector(".clean-list");
+    if (desc && list) {
+      const descRect = desc.getBoundingClientRect();
+      const listRect = list.getBoundingClientRect();
+      if (listRect.top > descRect.bottom) {
+        const midY = (descRect.bottom + listRect.top) * 0.5 - secRect.top;
+        wave.style.top = `${Math.round(midY)}px`;
+      }
+    }
+    if (clipLeft) clipLeft.setAttribute("width", "500");
+    if (clipRight) { clipRight.setAttribute("x", "460"); clipRight.setAttribute("width", "980"); }
+    if (pulseBlue) pulseBlue.setAttribute("x2", "520");
+    if (pulseOrange) pulseOrange.setAttribute("x1", "460");
+    if (gradStops.length >= 5) {
+      gradStops[1].setAttribute("offset", "28%");
+      gradStops[2].setAttribute("offset", "40%");
+    }
+  }
 }
 
 // Calm, organic randomized pulse scheduler: Blue glides IN on left, simultaneously driving Orange OUT on right, then rests peacefully
@@ -336,25 +375,40 @@ function startGameWavePulse() {
       scheduleNext(1800);
       return;
     }
+    const isPortrait = window.innerWidth <= 960;
     // 1) Blue pulse enters calmly from left edge into the Auto Game EQ modal
     pIn.animate(
-      [
-        { strokeDashoffset: 175, opacity: 0 },
-        { strokeDashoffset: 90,  opacity: 0.96, offset: 0.14 },
-        { strokeDashoffset: -330, opacity: 0.95, offset: 0.84 },
-        { strokeDashoffset: -410, opacity: 0 }
-      ],
+      isPortrait
+        ? [
+            { strokeDashoffset: 175, opacity: 0 },
+            { strokeDashoffset: 80,  opacity: 0.96, offset: 0.14 },
+            { strokeDashoffset: -470, opacity: 0.95, offset: 0.84 },
+            { strokeDashoffset: -540, opacity: 0 }
+          ]
+        : [
+            { strokeDashoffset: 175, opacity: 0 },
+            { strokeDashoffset: 90,  opacity: 0.96, offset: 0.14 },
+            { strokeDashoffset: -330, opacity: 0.95, offset: 0.84 },
+            { strokeDashoffset: -410, opacity: 0 }
+          ],
       { duration: 1500, easing: "linear", fill: "forwards" }
     );
 
     // 2) Synchronized orange pulse surges out of the modal right edge as blue enters
     const outAnim = pOut.animate(
-      [
-        { strokeDashoffset: -290, opacity: 0 },
-        { strokeDashoffset: -380, opacity: 1, offset: 0.12 },
-        { strokeDashoffset: -960, opacity: 0.92, offset: 0.86 },
-        { strokeDashoffset: -1080, opacity: 0 }
-      ],
+      isPortrait
+        ? [
+            { strokeDashoffset: -450, opacity: 0 },
+            { strokeDashoffset: -520, opacity: 1, offset: 0.12 },
+            { strokeDashoffset: -960, opacity: 0.92, offset: 0.86 },
+            { strokeDashoffset: -1080, opacity: 0 }
+          ]
+        : [
+            { strokeDashoffset: -290, opacity: 0 },
+            { strokeDashoffset: -380, opacity: 1, offset: 0.12 },
+            { strokeDashoffset: -960, opacity: 0.92, offset: 0.86 },
+            { strokeDashoffset: -1080, opacity: 0 }
+          ],
       { delay: 240, duration: 1850, easing: "cubic-bezier(0.22, 0.1, 0.25, 1)", fill: "forwards" }
     );
 
@@ -420,6 +474,7 @@ document.addEventListener("DOMContentLoaded", () => {
   applyTheme(savedTheme);
   window.addEventListener("resize", syncGameWaveChannel);
   window.addEventListener("load", syncGameWaveChannel);
+  document.getElementById("imgAutoGame")?.addEventListener("load", syncGameWaveChannel);
   if (document.fonts && document.fonts.ready) {
     document.fonts.ready.then(syncGameWaveChannel);
   }
@@ -502,33 +557,31 @@ function initInteractiveDemoGui() {
       label: "Klara_Normal",
       freqText: "2.6 kHz",
       gainText: "+3.8 dB",
-      focusX: 248,
-      focusY: 22,
-      // Smooth sculpted wave matching Klara's rounded ocean-wave contour (viewBox 360x120, 0 dB centerline y=64)
+      focusX: 256,
+      focusY: 28,
+      // Warm musical twin-hill curve: lush bass swell on left, relaxed midrange valley, silky vocal/air crest on right
       path:
-        "M 0,74 " +
-        "C 26,64 46,58 72,58 " +
-        "C 104,58 126,88 160,88 " +
-        "C 196,88 212,22 248,22 " +
-        "C 282,22 292,80 320,80 " +
-        "C 338,80 348,66 360,58"
+        "M 0,56 " +
+        "C 24,42 44,32 72,32 " +
+        "C 108,32 130,82 168,82 " +
+        "C 206,82 222,28 256,28 " +
+        "C 288,28 300,72 326,72 " +
+        "C 342,72 350,58 360,48"
     },
     game: {
       isGame: true,
       label: "Klara_Game_Balanced",
       freqText: "3.2 kHz",
       gainText: "+4.2 dB",
-      focusX: 260,
-      focusY: 18,
-      // Expressive FPS footstep curve: clean sub-bass cut, rounded mid transition, lush footstep clarity arch
+      focusX: 214,
+      focusY: 16,
+      // Dramatic tactical FPS footstep ridge: deep low-rumble cut on left -> bold central-right footstep peak -> gunshot-taming treble drop
       path:
-        "M 0,92 " +
-        "C 20,90 36,86 56,86 " +
-        "C 84,86 96,66 122,66 " +
-        "C 146,66 158,82 182,82 " +
-        "C 214,82 224,18 260,18 " +
-        "C 292,18 300,78 326,78 " +
-        "C 342,78 350,68 360,62"
+        "M 0,100 " +
+        "C 36,98 68,94 104,88 " +
+        "C 148,80 174,16 214,16 " +
+        "C 254,16 276,86 316,86 " +
+        "C 336,86 348,82 360,84"
     }
   };
 

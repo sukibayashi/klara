@@ -427,6 +427,16 @@ def check_versions_docs_and_release():
         fail("docs", "Card 3 EQ chart must use HTML #demoEqPin + vector-effect=\"non-scaling-stroke\" so the focus dot stays circular across Desktop/Tablet/Mobile")
     if "@media (max-width: 960px)" not in sty_css or "@media (max-width: 680px)" not in sty_css:
         fail("docs", "docs/style.css must maintain dedicated Tablet (<=960px) and Mobile (<=680px) responsive rules")
+    # /correct guards: (1) transparent-corner WebPs must use drop-shadow (never CSS border-radius + overflow:hidden clipping logo/corners on mobile),
+    # (2) Portrait Auto Game EQ must put scaled modal between header and bullets so Blue-In -> Modal -> Orange-Out stays unbroken,
+    # (3) Normal vs Game EQ demo curves must have clearly distinct peak positions (|dx| >= 30)
+    if re.search(r"\.showcase-stage\s*\{[^}]*overflow:\s*hidden", sty_css, re.S) or re.search(r"\.framed-shot\s*\{[^}]*border-radius:", sty_css, re.S):
+        fail("docs", "Transparent-corner WebP screenshots (.showcase-stage / .framed-shot) must NOT clip with CSS border-radius/overflow:hidden (use filter: drop-shadow instead)")
+    if 'grid-template-areas:' not in sty_css or '"media"' not in sty_css or 'querySelector(".game-media")' not in app_js:
+        fail("docs", "Portrait Auto Game EQ must center scaled .game-media between header & bullets and sync wave vertically to .game-media")
+    fx_matches = [int(v) for v in re.findall(r"\bfocusX\s*:\s*(\d+)", app_js)]
+    if len(fx_matches) < 2 or abs(fx_matches[0] - fx_matches[1]) < 30:
+        fail("docs", f"Card 3 Normal vs Game EQ curves must have clearly distinct focusX peaks (|dx| >= 30), got: {fx_matches}")
 
     # Verify every CSS custom property var(--xxx) used in docs/index.html or docs/style.css is actually defined in style.css
     defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", sty_css))
