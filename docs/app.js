@@ -15,8 +15,7 @@ const I18N = {
     heroTitle: "让声音回归清澈<br/>让调音归于纯粹",
     heroSub: "告别臃肿驱动与强制登录<br/>轻巧安静的 Windows 调音与 AI 降噪助手，打开即用",
     heroDownload: "免费下载 Windows 64位", heroSource: "浏览 GitHub 源码",
-    heroPortable: "绿色便携版 ZIP",
-    heroMeta: "不依赖其他调音软件 · 一键无损还原",
+    heroMeta: "Windows 10/11 64位 · 提供安装版与便携版 · 一键无损还原",
     themeLight: "陶瓷白浅色", themeDark: "炭黑暗色",
     mGpu: "后台显卡占用", mRam: "常驻内存占用", mAutoEq: "支持耳机型号", mFlyout: "丝滑托盘小窗", mLangs: "原生界面语言",
     featKicker: "ESSENTIALS", featTitle: '好声音<span class="t-gap"></span>本该如此简单',
@@ -69,8 +68,7 @@ const I18N = {
     heroTitle: "讓聲音回歸清澈<br/>讓調音歸於純粹",
     heroSub: "告別臃腫驅動與強制登入<br/>輕巧安靜的 Windows 調音與 AI 降噪助手，打開即用",
     heroDownload: "免費下載 Windows 64位元", heroSource: "瀏覽 GitHub 原始碼",
-    heroPortable: "綠色可攜版 ZIP",
-    heroMeta: "不相依其他調音軟體 · 一鍵無損還原",
+    heroMeta: "Windows 10/11 64位元 · 提供安裝版與可攜版 · 一鍵無損還原",
     themeLight: "陶瓷白淺色", themeDark: "炭黑深色",
     mGpu: "背景顯卡佔用", mRam: "常駐記憶體", mAutoEq: "支援耳機型號", mFlyout: "絲滑系統匣小窗", mLangs: "原生介面語言",
     featKicker: "ESSENTIALS", featTitle: '好聲音<span class="t-gap"></span>本該如此簡單',
@@ -123,8 +121,7 @@ const I18N = {
     heroTitle: "Pure clarity for your voice<br/>Effortless craft for your ears",
     heroSub: "No bloated drivers or forced logins<br/>Quiet Windows headphone tuning and AI mic noise removal, ready in seconds",
     heroDownload: "Free Download (Win64)", heroSource: "Browse Source on GitHub",
-    heroPortable: "Portable ZIP",
-    heroMeta: "Works Standalone · One-Click Lossless Restore",
+    heroMeta: "Windows 10/11 (64-bit) · Installer & Portable ZIP · Lossless Restore",
     themeLight: "Ceramic White", themeDark: "Charcoal Dark",
     mGpu: "Idle GPU Usage", mRam: "Idle Memory", mAutoEq: "Headphone Models", mFlyout: "Smooth Tray Flyout", mLangs: "Native Languages",
     featKicker: "ESSENTIALS", featTitle: "Great sound shouldn't feel complicated",
@@ -177,8 +174,7 @@ const I18N = {
     heroTitle: "澄みわたる声<br/>研ぎ澄まされた音",
     heroSub: "重たいドライバもログイン強制も不要<br/>軽くて静かな Windows 調音と AI ノイズ除去をすぐ手元に",
     heroDownload: "無料ダウンロード (Win64)", heroSource: "GitHub でソースを見る",
-    heroPortable: "ポータブル ZIP",
-    heroMeta: "単体動作 · ワンクリック復元",
+    heroMeta: "Windows 10/11 (64bit) · インストーラー＆ポータブル版 · ワンクリック復元",
     themeLight: "セラミック白", themeDark: "チャコール暗色",
     mGpu: "待機時 GPU 負荷", mRam: "待機時メモリ", mAutoEq: "対応ヘッドホン数", mFlyout: "滑らかトレイ小窓", mLangs: "ネイティブ言語",
     featKicker: "ESSENTIALS", featTitle: 'いい音は<span class="t-gap"></span>もっとシンプルでいい',
@@ -231,8 +227,7 @@ const I18N = {
     heroTitle: "소리는 맑고 선명하게<br/>튜닝은 간결하게",
     heroSub: "무거운 드라이버와 강제 로그인에서 벗어나세요<br/>가볍고 조용한 Windows 사운드 튜닝과 AI 노이즈 제거를 바로 시작",
     heroDownload: "무료 다운로드 (Win64)", heroSource: "GitHub 소스 보기",
-    heroPortable: "포터블 ZIP",
-    heroMeta: "외부 EQ 불필요 · 원클릭 완벽 복원",
+    heroMeta: "Windows 10/11 (64비트) · 설치판 및 포터블 ZIP · 원클릭 완벽 복원",
     themeLight: "세라믹 라이트", themeDark: "차콜 다크",
     mGpu: "대기 시 GPU", mRam: "대기 메모리", mAutoEq: "지원 헤드폰 모델", mFlyout: "부드러운 트레이 창", mLangs: "기본 지원 언어",
     featKicker: "ESSENTIALS", featTitle: "좋은 소리는 원래 쉬워야 합니다",
@@ -481,25 +476,13 @@ document.addEventListener("DOMContentLoaded", () => {
     reveals.forEach((el) => el.classList.add("in-view"));
   }
 
-  // Live latest GitHub Release tag & direct ZIP URL
+  // Live latest GitHub Release tag badge (download button opens Releases so users can pick Setup.exe or Portable ZIP)
   fetch("https://api.github.com/repos/sukibayashi/klara/releases/latest")
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
       if (!data || !data.tag_name) return;
       const verEl = document.getElementById("navVersion");
       if (verEl) verEl.textContent = data.tag_name;
-      const assets = data.assets || [];
-      const setupAsset = assets.find((a) => a.name && /setup\.exe$/i.test(a.name));
-      const zipAsset = assets.find((a) => a.name && a.name.toLowerCase().endsWith(".zip"));
-      const dlBtn = document.getElementById("downloadBtn");
-      if (dlBtn) {
-        if (setupAsset && setupAsset.browser_download_url) dlBtn.href = setupAsset.browser_download_url;
-        else if (zipAsset && zipAsset.browser_download_url) dlBtn.href = zipAsset.browser_download_url;
-      }
-      const portBtn = document.getElementById("portableBtn");
-      if (portBtn && zipAsset && zipAsset.browser_download_url) {
-        portBtn.href = zipAsset.browser_download_url;
-      }
     })
     .catch(() => {});
 });
