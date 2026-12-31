@@ -93,13 +93,7 @@ Filename: "{app}\Uninstall.exe"; Parameters: "/silent"; Flags: waituntilterminat
 Type: filesandordirs; Name: "{userappdata}\Klara"
 
 [Code]
-function FindWindowByClassName(ClassName: String): HWND;
-  external 'FindWindowW@user32.dll stdcall';
-
-function PostMessageW(hWnd: HWND; Msg: UINT; wParam: LongInt; lParam: LongInt): BOOL;
-  external 'PostMessageW@user32.dll stdcall';
-
-// Gracefully close any running Klara instance before upgrading/reinstalling so EQ bypass restores cleanly without audio pops
+// Gracefully close any running Klara instance before upgrading/reinstalling using Inno Setup built-in helpers (zero raw Win32 FFI!)
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Hwnd: HWND;
@@ -109,7 +103,7 @@ begin
   Hwnd := FindWindowByClassName('KlaraMainWindow');
   if Hwnd <> 0 then
   begin
-    PostMessageW(Hwnd, $0111, 3202, 0); // WM_COMMAND / IDM_EXIT
+    PostMessage(Hwnd, $0111, 3202, 0); // WM_COMMAND / IDM_EXIT
     for I := 0 to 25 do
     begin
       if FindWindowByClassName('KlaraMainWindow') = 0 then

@@ -102,7 +102,22 @@ jobs:
             throw "Expected installer dist\$setupName was not generated"
           }
 
-          # 3. Transparent SHA256SUMS.txt covering Setup, Portable ZIP, and core runtime binaries
+          # 3. Live Installer Smoke Test (/VERYSILENT): prove Setup.exe actually installs cleanly with exit code 0!
+          $smokeDir = Join-Path $env:TEMP "klara_installer_smoke"
+          if (Test-Path $smokeDir) { Remove-Item -Recurse -Force $smokeDir }
+          $proc = Start-Process -FilePath "dist\$setupName" -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=`"$smokeDir`"" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Installer smoke test FAILED with exit code $($proc.ExitCode)"
+          }
+          foreach ($reqFile in @("Klara.exe", "KlaraEngine.dll", "Uninstall.exe", "deep_filter_ladspa.dll", "eq_profiles\Klara_Normal.txt", "eq_profiles\Klara_Game_Overwatch.txt")) {
+            if (-not (Test-Path (Join-Path $smokeDir $reqFile))) {
+              throw "Installer smoke test missing expected installed file: $reqFile"
+            }
+          }
+          Remove-Item -Recurse -Force $smokeDir -ErrorAction SilentlyContinue
+          Write-Host "Installer smoke test PASSED (exit code 0, all runtime files verified)"
+
+          # 4. Transparent SHA256SUMS.txt covering Setup, Portable ZIP, and core runtime binaries
           $files = @(
             "dist\$setupName",
             "dist\$zipName",

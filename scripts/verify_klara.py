@@ -471,6 +471,10 @@ def check_versions_docs_and_release():
     iss_txt = read_utf8(os.path.join(REPO, "installer", "klara.iss"))
     if "Uninstall.exe" not in iss_txt or "{localappdata}\\Programs\\Klara" not in iss_txt:
         fail("release", "installer/klara.iss must install to {localappdata}\\Programs\\Klara and delegate uninstall to Uninstall.exe")
+    if "external '" in iss_txt or 'external "' in iss_txt:
+        fail("release", "installer/klara.iss must use Inno Setup built-in FindWindowByClassName/PostMessage (no raw external Win32 FFI that can corrupt stdcall stack)")
+    if "/VERYSILENT" not in rel_yml:
+        fail("release", "release.yml must run a real /VERYSILENT installer smoke test before publishing Setup.exe")
     gi_txt = read_utf8(os.path.join(REPO, ".gitignore"))
     for p in ["Klara_Normal.txt", "Klara_Normal_Beat.txt", "Klara_Game_Balanced.txt", "Klara_Game_Footstep.txt", "Klara_Game_APEX.txt", "Klara_Game_Overwatch.txt"]:
         if f"!eq_profiles/{p}" not in gi_txt:
