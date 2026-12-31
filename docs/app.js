@@ -488,11 +488,10 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function initInteractiveDemoGui() {
-  // Clean 2-preset static-node Klara EQ Showcase (Card 3 — smooth rounded arches, zero flat-top clamping, no dragging)
+  // Clean 2-preset static-node Klara EQ Showcase (Card 3 — sculpted rounded ocean-wave arcs + aspect-independent circular HTML pin)
   const eqPath = document.getElementById("demoEqPath");
   const eqFill = document.getElementById("demoEqFill");
-  const eqDot = document.getElementById("demoEqDot");
-  const eqHalo = document.getElementById("demoEqHalo");
+  const eqPin = document.getElementById("demoEqPin");
   const eqFreqEl = document.getElementById("demoEqFreq");
   const eqGainEl = document.getElementById("demoEqGain");
   const eqTagEl = document.getElementById("demoEqTag");
@@ -504,61 +503,50 @@ function initInteractiveDemoGui() {
       freqText: "2.6 kHz",
       gainText: "+3.8 dB",
       focusX: 248,
-      bands: [
-        { x: 42, g: 2.2, w: 42 },
-        { x: 162, g: -1.4, w: 48 },
-        { x: 248, g: 3.8, w: 42 },
-        { x: 332, g: 2.1, w: 42 }
-      ]
+      focusY: 22,
+      // Smooth sculpted wave matching Klara's rounded ocean-wave contour (viewBox 360x120, 0 dB centerline y=64)
+      path:
+        "M 0,74 " +
+        "C 26,64 46,58 72,58 " +
+        "C 104,58 126,88 160,88 " +
+        "C 196,88 212,22 248,22 " +
+        "C 282,22 292,80 320,80 " +
+        "C 338,80 348,66 360,58"
     },
     game: {
       isGame: true,
       label: "Klara_Game_Balanced",
       freqText: "3.2 kHz",
       gainText: "+4.2 dB",
-      focusX: 266,
-      bands: [
-        { x: 44, g: -3.8, w: 48 },
-        { x: 174, g: -1.0, w: 44 },
-        { x: 266, g: 4.2, w: 40 },
-        { x: 338, g: -2.0, w: 36 }
-      ]
+      focusX: 260,
+      focusY: 18,
+      // Expressive FPS footstep curve: clean sub-bass cut, rounded mid transition, lush footstep clarity arch
+      path:
+        "M 0,92 " +
+        "C 20,90 36,86 56,86 " +
+        "C 84,86 96,66 122,66 " +
+        "C 146,66 158,82 182,82 " +
+        "C 214,82 224,18 260,18 " +
+        "C 292,18 300,78 326,78 " +
+        "C 342,78 350,68 360,62"
     }
   };
 
   let curPreset = "normal";
 
-  const evalCurveY = (x, bands) => {
-    let db = 0;
-    for (const b of bands) {
-      db += b.g * Math.exp(-Math.pow((x - b.x) / b.w, 2));
-    }
-    // Generous vertical headroom (±7.5 dB maps to [20..88]) so peaks stay silky smooth arcs and NEVER clip flat!
-    return 54 - (db / 7.5) * 34;
-  };
-
   const renderEq = () => {
-    if (!eqPath || !eqFill || !eqDot || !eqHalo) return;
+    if (!eqPath || !eqFill || !eqPin) return;
     const p = PRESETS[curPreset];
-    const pts = [];
-    for (let x = 0; x <= 360; x += 4) {
-      pts.push([x, evalCurveY(x, p.bands)]);
-    }
-    const dLine = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y.toFixed(2)}`).join(" ");
-    eqPath.setAttribute("d", dLine);
-    eqFill.setAttribute("d", `${dLine} L360,104 L0,104 Z`);
+    eqPath.setAttribute("d", p.path);
+    eqFill.setAttribute("d", `${p.path} L 360,120 L 0,120 Z`);
 
     const accentColor = p.isGame ? "var(--orange)" : "var(--accent)";
     eqPath.setAttribute("stroke", accentColor);
     eqFill.setAttribute("fill", p.isGame ? "url(#eqAreaOrange)" : "url(#eqArea)");
-    eqDot.setAttribute("stroke", accentColor);
-    eqHalo.setAttribute("fill", accentColor);
 
-    const dotY = evalCurveY(p.focusX, p.bands);
-    eqDot.setAttribute("cx", String(p.focusX));
-    eqDot.setAttribute("cy", dotY.toFixed(2));
-    eqHalo.setAttribute("cx", String(p.focusX));
-    eqHalo.setAttribute("cy", dotY.toFixed(2));
+    eqPin.style.left = `${(p.focusX / 360) * 100}%`;
+    eqPin.style.top = `${(p.focusY / 120) * 100}%`;
+    eqPin.classList.toggle("is-game", p.isGame);
 
     if (eqFreqEl) eqFreqEl.textContent = p.freqText;
     if (eqGainEl) eqGainEl.textContent = p.gainText;

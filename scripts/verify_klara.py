@@ -423,6 +423,10 @@ def check_versions_docs_and_release():
         fail("docs", "docs/style.css .game-stage-section must use border-top: none (no black hairline seam)")
     if sty_css.count("text-wrap: balance;") < 3:
         fail("docs", "docs/style.css must apply text-wrap: balance; on .hero-sub, .sec-title, and .sec-desc to prevent orphan CJK line breaks")
+    if 'id="demoEqPin"' not in idx_html or 'vector-effect="non-scaling-stroke"' not in idx_html:
+        fail("docs", "Card 3 EQ chart must use HTML #demoEqPin + vector-effect=\"non-scaling-stroke\" so the focus dot stays circular across Desktop/Tablet/Mobile")
+    if "@media (max-width: 960px)" not in sty_css or "@media (max-width: 680px)" not in sty_css:
+        fail("docs", "docs/style.css must maintain dedicated Tablet (<=960px) and Mobile (<=680px) responsive rules")
 
     # Verify every CSS custom property var(--xxx) used in docs/index.html or docs/style.css is actually defined in style.css
     defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", sty_css))

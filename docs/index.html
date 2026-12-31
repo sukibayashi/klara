@@ -195,26 +195,27 @@
                 <span class="gui-status-pill"><i class="status-dot"></i><span data-i18n="guiActive">已启用</span></span>
               </div>
               <div class="gui-eq-stage" id="demoEqStage">
-                <svg id="demoEqSvg" viewBox="0 0 360 104" fill="none" preserveAspectRatio="none">
-                  <defs>
-                    <linearGradient id="eqArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.28" />
-                      <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.0" />
-                    </linearGradient>
-                    <linearGradient id="eqAreaOrange" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stop-color="var(--orange)" stop-opacity="0.28" />
-                      <stop offset="100%" stop-color="var(--orange)" stop-opacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  <line x1="0" y1="54" x2="360" y2="54" stroke="var(--border-strong)" stroke-dasharray="3 4" />
-                  <line x1="72" y1="12" x2="72" y2="94" stroke="var(--border)" />
-                  <line x1="180" y1="12" x2="180" y2="94" stroke="var(--border)" />
-                  <line x1="288" y1="12" x2="288" y2="94" stroke="var(--border)" />
-                  <path id="demoEqFill" d="" fill="url(#eqArea)" />
-                  <path id="demoEqPath" d="" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" />
-                  <circle id="demoEqHalo" cx="242" cy="30" r="10" fill="var(--accent)" opacity="0.20" />
-                  <circle id="demoEqDot" cx="242" cy="30" r="5" fill="#ffffff" stroke="var(--accent)" stroke-width="2.5" />
-                </svg>
+                <div class="gui-eq-plot">
+                  <svg id="demoEqSvg" viewBox="0 0 360 120" fill="none" preserveAspectRatio="none">
+                    <defs>
+                      <linearGradient id="eqArea" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="var(--accent)" stop-opacity="0.30" />
+                        <stop offset="100%" stop-color="var(--accent)" stop-opacity="0.0" />
+                      </linearGradient>
+                      <linearGradient id="eqAreaOrange" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="var(--orange)" stop-opacity="0.30" />
+                        <stop offset="100%" stop-color="var(--orange)" stop-opacity="0.0" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="0" y1="64" x2="360" y2="64" stroke="var(--border-strong)" stroke-dasharray="3 4" vector-effect="non-scaling-stroke" />
+                    <line x1="72" y1="10" x2="72" y2="112" stroke="var(--border)" vector-effect="non-scaling-stroke" />
+                    <line x1="180" y1="10" x2="180" y2="112" stroke="var(--border)" vector-effect="non-scaling-stroke" />
+                    <line x1="288" y1="10" x2="288" y2="112" stroke="var(--border)" vector-effect="non-scaling-stroke" />
+                    <path id="demoEqFill" d="" fill="url(#eqArea)" />
+                    <path id="demoEqPath" d="" stroke="var(--accent)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+                  </svg>
+                  <span id="demoEqPin" class="eq-dot-pin" aria-hidden="true"></span>
+                </div>
                 <div class="gui-eq-axis" aria-hidden="true">
                   <span>20Hz</span><span>100Hz</span><span>1kHz</span><span>10kHz</span><span>20kHz</span>
                 </div>

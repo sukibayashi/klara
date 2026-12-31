@@ -58,6 +58,7 @@ body {
   color: var(--text);
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
   transition: background 0.25s ease, color 0.25s ease;
 }
 :lang(ja) {
@@ -486,7 +487,8 @@ body {
   flex-direction: column;
   gap: 12px;
 }
-.perf-meta { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; }
+.perf-meta { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; font-weight: 600; margin-bottom: 6px; }
+.perf-meta span:last-child { white-space: nowrap; flex-shrink: 0; }
 .accent-txt { color: var(--accent); }
 .muted { color: var(--text-sec); font-weight: 500; }
 .perf-track { height: 7px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
@@ -596,10 +598,31 @@ body {
   border-radius: 11px;
   background: var(--surface);
   border: 1px solid var(--border);
-  padding: 6px 10px 4px;
+  padding: 8px 10px 6px;
   user-select: none;
 }
-.gui-eq-stage svg { width: 100%; height: 92px; display: block; }
+.gui-eq-plot {
+  position: relative;
+  width: 100%;
+  height: 114px;
+}
+.gui-eq-plot svg { width: 100%; height: 100%; display: block; }
+.eq-dot-pin {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 0 0 6px rgba(0, 122, 255, 0.20);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: left 0.26s cubic-bezier(0.22, 1, 0.36, 1), top 0.26s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s, box-shadow 0.2s;
+}
+.eq-dot-pin.is-game {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 6px rgba(249, 115, 22, 0.22);
+}
 .gui-eq-axis {
   display: flex;
   justify-content: space-between;
@@ -612,7 +635,7 @@ body {
 }
 .gui-eq-readout {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 0.82fr 0.82fr 1.36fr;
   gap: 8px;
 }
 .readout-cell {
@@ -623,10 +646,12 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   font-size: 12px;
+  min-width: 0;
 }
-.readout-cell span { color: var(--text-sec); font-weight: 500; }
-.readout-cell strong { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+.readout-cell span { color: var(--text-sec); font-weight: 500; white-space: nowrap; flex-shrink: 0; }
+.readout-cell strong { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Authentic Klara Capsule Sliders & Toggle Switches (Card 4) */
 .gui-sliders {
@@ -912,6 +937,8 @@ body {
   font-family: ui-monospace, Consolas, monospace;
   font-size: 12.5px;
   color: var(--text);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .text-link {
   display: inline-block;
@@ -977,11 +1004,6 @@ body {
 .tech-spec-row:first-child { border-top: none; padding-top: 2px; }
 .tech-spec-row strong { color: var(--text); font-weight: 650; }
 .tech-spec-row span { color: var(--text-sec); }
-@media (max-width: 640px) {
-  .gui-toggles { grid-template-columns: 1fr; }
-  .gui-eq-readout { grid-template-columns: 1fr; }
-  .tech-spec-row { grid-template-columns: 1fr; gap: 3px; }
-}
 
 /* Support Band */
 .support-panel { text-align: center; max-width: 840px; }
@@ -1036,12 +1058,112 @@ body {
 }
 .reveal.in-view { opacity: 1; transform: translateY(0); }
 
-@media (max-width: 920px) {
+@media (max-width: 960px) {
+  .container { padding: 0 26px; }
   .nav-links { display: none; }
-  .spec-grid { grid-template-columns: repeat(2, 1fr); }
-  .span-7, .span-6, .span-5 { grid-column: span 12; }
-  .game-stage-section { min-height: auto; padding: 64px 0; }
-  .split-row, .guide-grid, .support-row { grid-template-columns: 1fr; }
+  .hero { padding: 66px 0 54px; }
+  .section { padding: 56px 0; }
+  .section-head { margin-bottom: 34px; }
+
+  /* Tablet Spec Strip: keep all 5 metrics in one crisp row (zero dangling 5th orphan) */
+  .spec-grid { grid-template-columns: repeat(5, 1fr); gap: 10px; }
+  .spec-val { font-size: 22px; }
+  .spec-lbl { font-size: 11.5px; }
+
+  /* Tablet Bento: Top 2 cards sit cleanly 50/50 side-by-side; bottom 2 showcase cards breathe centered */
+  .span-7, .span-5 { grid-column: span 6; }
+  .span-6 { grid-column: span 12; max-width: 680px; width: 100%; margin: 0 auto; }
+  .gui-eq-plot { height: 126px; }
+
+  /* Tablet Split & Guide: centered editorial column with comfortable spacing */
+  .split-row, .guide-grid { grid-template-columns: 1fr; gap: 32px; }
   .split-row.reverse .split-copy { order: 0; }
   .split-row.reverse .split-media { order: 0; }
+  .split-copy { text-align: center; max-width: 640px; margin: 0 auto; }
+  .split-copy .clean-list { max-width: 560px; margin: 24px auto 0; text-align: left; }
+  .split-media { max-width: 680px; width: 100%; margin: 0 auto; }
+  .flyout-shot { max-width: 340px; }
+
+  /* Tablet Auto Game EQ: scale wave height to fit cleanly inside corridor with ZERO text collision */
+  .game-stage-section { min-height: auto; padding: 64px 0; }
+  .game-bg-scrim {
+    background:
+      radial-gradient(ellipse 80% 55% at 50% 34%, rgba(249, 115, 22, 0.14), transparent 72%),
+      linear-gradient(180deg, rgba(8, 11, 18, 0.74) 0%, rgba(8, 11, 18, 0.52) 44%, rgba(8, 11, 18, 0.86) 100%);
+  }
+  .game-wave-svg { height: 124px; }
+  .game-stage-section .clean-list { margin-top: 96px; }
+
+  /* Tablet Support: preserve 3-column pill grid cleanly */
+  .support-row { grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .sup-pill { padding: 14px; gap: 10px; }
+  .sup-pill strong { font-size: 13.5px; }
+}
+
+@media (max-width: 680px) {
+  .container { padding: 0 18px; }
+  .nav-inner { height: 56px; gap: 10px; }
+  .brand { gap: 8px; font-size: 14.5px; }
+  .brand-logo { width: 24px; height: 24px; }
+  .nav-actions { gap: 6px; }
+  .lang-trigger { min-width: auto; padding: 0 8px 0 10px; font-size: 12.5px; }
+
+  .hero { padding: 46px 0 40px; }
+  .hero-pill { font-size: 11.5px; padding: 4px 12px; margin-bottom: 18px; }
+  .hero-title { margin-bottom: 14px; }
+  .hero-sub { font-size: 15px; line-height: 1.62; margin-bottom: 24px; }
+  .hero-cta { flex-direction: column; align-items: stretch; max-width: 310px; margin: 0 auto 14px; gap: 10px; }
+  .btn-primary, .btn-secondary { width: 100%; justify-content: center; padding: 12px 20px; font-size: 14.5px; }
+  .hero-meta { font-size: 12px; margin-bottom: 28px; line-height: 1.55; }
+  .seg-btn { padding: 6px 14px; font-size: 12.5px; }
+
+  /* Mobile Spec Strip: balanced 3 + 2 centered rows */
+  .spec-strip { padding: 22px 0; }
+  .spec-grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px 12px; }
+  .spec-cell { flex: 0 1 calc(33.33% - 10px); min-width: 96px; }
+  .spec-val { font-size: 21px; }
+  .spec-lbl { font-size: 11.5px; }
+
+  .section { padding: 48px 0; }
+  .section-head { margin-bottom: 28px; }
+  .sec-desc { font-size: 13.8px; }
+
+  /* Mobile Bento Cards */
+  .bento-grid { gap: 14px; }
+  .span-7, .span-6, .span-5 { grid-column: span 12; max-width: none; }
+  .bento-card { padding: 20px; border-radius: 16px; gap: 18px; }
+  .bento-card h3 { font-size: 17px; }
+  .bento-card p { font-size: 13.8px; }
+  .klara-gui-panel { padding: 12px; border-radius: 13px; gap: 10px; }
+  .gui-eq-plot { height: 108px; }
+  .gui-eq-readout { grid-template-columns: 0.82fr 0.82fr 1.36fr; gap: 6px; }
+  .readout-cell { flex-direction: column; align-items: flex-start; gap: 2px; padding: 7px 9px; font-size: 11.5px; min-width: 0; }
+  .readout-cell strong { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gui-toggles { grid-template-columns: 1fr; gap: 8px; }
+
+  /* Mobile Split & Game Stage */
+  .split-row, .guide-grid { gap: 26px; }
+  .clean-list { gap: 11px; }
+  .clean-list li { font-size: 13.8px; }
+  .flyout-shot { max-width: 296px; }
+  .game-stage-section { padding: 52px 0; }
+  .game-wave-svg { height: 96px; }
+  .game-stage-section .clean-list { margin-top: 74px; }
+
+  /* Mobile VB-Cable Guide, FAQ, Support & Footer */
+  .step-item { padding: 16px; gap: 12px; border-radius: 14px; }
+  .step-item h3 { font-size: 14.8px; }
+  .step-item p { font-size: 13.2px; }
+  .acc-item { padding: 0 16px; }
+  .acc-item summary { font-size: 14.5px; padding: 15px 0; }
+  .acc-item p { font-size: 13.8px; padding-bottom: 15px; }
+  .tech-spec-row { grid-template-columns: 1fr; gap: 3px; }
+  .support-row { grid-template-columns: 1fr; max-width: 360px; margin: 24px auto 0; }
+  .footer-inner { justify-content: center; text-align: center; }
+}
+
+@media (max-width: 520px) {
+  .brand-ver { display: none; }
+  .gh-pill { width: 34px; padding: 0; }
+  .gh-pill span { display: none; }
 }
