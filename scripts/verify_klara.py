@@ -278,6 +278,11 @@ def check_tray_app_safety():
         fail("crash-guard", "src/main.cpp single-instance restore must post IDM_OPEN_WINDOW (3001) to invoke flicker-free showFromTray()")
     if 'L"__default__"' not in txt or txt.count('L"Klara_Game_Overwatch.txt"') < 2:
         fail("game-bind", "Overwatch (and Apex) must auto-bind dedicated presets on both init() migration and addGameProcess() while respecting explicit __default__ override")
+    if "if (openNoticeModal_ && !dpiDirty_)" not in txt:
+        fail("import-bundle", "openNoticeModal_ must wait for !dpiDirty_ so import success modal is never destroyed by an immediate font-atlas rebuild")
+    m_imp = re.search(r"void\s+TrayApp::importFullConfig\s*\(\)(.*?)\nvoid\s+TrayApp::", txt, re.S)
+    if not m_imp or "syncActiveOutputDevice(true)" not in m_imp.group(1) or "registerGlobalHotkeys()" not in m_imp.group(1):
+        fail("import-bundle", "importFullConfig() must sync active output device EQ and re-register global hotkeys immediately")
 
     if not any(
         e.startswith(prefix)

@@ -94,9 +94,11 @@ bool ConfigStore::load(AppConfig& cfg) {
     bool hasLanguageKey = false;
 
     cfg.gameProcesses.clear();
+    cfg.gameEqBindings.clear();
     cfg.eqProfileOrder.clear();
     cfg.voiceProfileOrder.clear();
     cfg.deviceEqBindings.clear();
+    cfg.hotkeys.fill(HotkeyBinding{});
     std::string line;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();

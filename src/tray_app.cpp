@@ -3314,7 +3314,7 @@ void TrayApp::renderFrame() {
     drawUpdateModal();
     drawHeadphoneMatchModal();
 
-    if (openNoticeModal_) {
+    if (openNoticeModal_ && !dpiDirty_) {
         ImGui::OpenPopup("##NoticePopup");
         openNoticeModal_ = false;
     }
@@ -8444,14 +8444,25 @@ void TrayApp::importFullConfig() {
     ofn.lpstrTitle = dlgTitle.c_str();
     if (!GetOpenFileNameW(&ofn)) return;
 
+    const AppLang oldLang = config_.language;
     if (ConfigStore::importBundle(config_, eqEngine_.localProfilesDir(), fileBuf)) {
+        clearEqDraftCache();
+        editorDirty_ = false;
         refreshEqProfiles();
         refreshVoiceProfiles();
         refreshAudioDevices();
+        syncActiveOutputDevice(true);
+        registerGlobalHotkeys();
         themeDirty_ = true;
-        dpiDirty_ = true;
+        if (config_.language != oldLang) {
+            dpiDirty_ = true;
+        }
         pushDspParams();
         evaluateEqState(true);
+        if (config_.micAutoStart && !router_.isRunning() &&
+            !config_.captureDeviceId.empty() && !config_.renderDeviceId.empty()) {
+            toggleMicEngine(true);
+        }
         loadProfileIntoEditor(isGameModeActive_ ? resolveActiveGameEqFile() : config_.normalEqFile);
         addOrUpdateTrayIcon();
         noticePopupText_ = tr(config_.language, "已成功导入全套配置并立即生效！",
