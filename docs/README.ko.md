@@ -59,8 +59,8 @@
 ## 빠른 시작
 
 1. **[공식 웹사이트](https://sukibayashi.github.io/klara/)** 또는 **[GitHub Releases](https://github.com/sukibayashi/klara/releases/latest)**에서 다운로드하세요:
-   - **설치 버전(추천)**: `Klara_v1.4.5_Setup.exe`를 실행해 원클릭 설치(Windows 설정에서 무손실 제거 지원).
-   - **포터블 ZIP 버전**: `Klara_v1.4.5_Win64.zip` 압축 해제 후 **`Klara.exe`** 실행.
+   - **설치 버전(추천)**: `Klara_v1.4.6_Setup.exe`를 실행해 원클릭 설치(Windows 설정에서 무손실 제거 지원).
+   - **포터블 ZIP 버전**: `Klara_v1.4.6_Win64.zip` 압축 해제 후 **`Klara.exe`** 실행.
 2. 좌측 상단 **`Klara 엔진 설치`**에서 사용 중인 출력 장치를 선택하면 시스템 튜닝이 바로 적용됩니다.
 
 ---

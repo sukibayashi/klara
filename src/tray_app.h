@@ -241,6 +241,9 @@ private:
     bool langChangePending_ = false;
     AppLang pendingLanguage_ = AppLang::EnUS;
     bool hideToTrayPending_ = false;
+    bool minimizePending_ = false;
+    bool inRenderFrame_ = false;
+    bool releaseUiPending_ = false;
     float titleBrandRightX_ = 140.0f;
     bool mainFadeActive_ = false;
     ULONGLONG mainFadeStartTick_ = 0;

@@ -264,12 +264,25 @@ def check_tray_app_safety():
     if "currentBigIcon_" not in txt or "buildStatusIcon(vis, sysMicMuted_, 128)" not in txt or "WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(currentBigIcon_)" not in txt:
         fail("hidpi-icon", "addOrUpdateTrayIcon() must build a dedicated 128px currentBigIcon_ for WM_SETICON/ICON_BIG so Taskbar & Alt+Tab stay crisp on 4K/200% DPI")
 
+    # 9. Mid-frame ImGui::DestroyContext() re-entrancy crash guard, DX11 device-lost recovery & single-instance restore
+    if re.search(r'"##WinMinBtn".{0,180}ShowWindow\s*\(\s*hwnd_\s*,\s*SW_MINIMIZE\s*\)', txt, re.S):
+        fail("crash-guard", "##WinMinBtn must set minimizePending_ = true instead of calling ShowWindow(SW_MINIMIZE) synchronously inside renderFrame()")
+    if "if (inRenderFrame_)" not in txt or "releaseUiPending_ = true;" not in txt:
+        fail("crash-guard", "TrayApp::releaseUiResources() must guard against inRenderFrame_ re-entrancy via releaseUiPending_")
+    if "ImGui::GetCurrentContext()" not in txt:
+        fail("crash-guard", "TrayApp::wndProc() must check ImGui::GetCurrentContext() before calling ImGui helpers")
+    if "DXGI_ERROR_DEVICE_REMOVED" not in txt:
+        fail("crash-guard", "TrayApp::renderFrame() must detect DXGI_ERROR_DEVICE_REMOVED / DXGI_ERROR_DEVICE_RESET and trigger clean recovery")
+    main_txt = read_utf8(os.path.join(REPO, "src", "main.cpp"))
+    if "PostMessageW(existing, WM_COMMAND, 3001, 0)" not in main_txt:
+        fail("crash-guard", "src/main.cpp single-instance restore must post IDM_OPEN_WINDOW (3001) to invoke flicker-free showFromTray()")
+
     if not any(
         e.startswith(prefix)
         for e in ERRORS
-        for prefix in ("[FAIL][defaults]", "[FAIL][eq-order]", "[FAIL][tray]", "[FAIL][voice-pad]", "[FAIL][about-modal]", "[FAIL][hidpi-icon]")
+        for prefix in ("[FAIL][defaults]", "[FAIL][eq-order]", "[FAIL][tray]", "[FAIL][voice-pad]", "[FAIL][about-modal]", "[FAIL][hidpi-icon]", "[FAIL][crash-guard]")
     ):
-        ok("behavior", "Defaults (false), 6-preset order, tray guard, 2D pad bidirectional sync, About centering & HiDPI icons verified")
+        ok("behavior", "Defaults (false), 6-preset order, tray guard, 2D pad bidirectional sync, About centering, HiDPI icons & mid-frame crash guard verified")
 
 
 def check_versions_docs_and_release():

@@ -59,8 +59,8 @@
 ## 快速開始
 
 1. 前往 **[官方網站](https://sukibayashi.github.io/klara/)** 或 **[GitHub Releases](https://github.com/sukibayashi/klara/releases/latest)** 下載（二選一）：
-   - **一鍵安裝版（推薦）**：執行 `Klara_v1.4.5_Setup.exe` 完成安裝（支援開始功能表與 Windows 設定一鍵無損移除）。
-   - **綠色可攜版**：下載 `Klara_v1.4.5_Win64.zip` 解壓至任意路徑（如 `D:\Tools\Klara`），雙擊 **`Klara.exe`** 啟動。
+   - **一鍵安裝版（推薦）**：執行 `Klara_v1.4.6_Setup.exe` 完成安裝（支援開始功能表與 Windows 設定一鍵無損移除）。
+   - **綠色可攜版**：下載 `Klara_v1.4.6_Win64.zip` 解壓至任意路徑（如 `D:\Tools\Klara`），雙擊 **`Klara.exe`** 啟動。
 2. 點擊左上角 **`安裝 Klara 引擎`**，勾選耳機/喇叭即可啟用系統調音。
 
 ---

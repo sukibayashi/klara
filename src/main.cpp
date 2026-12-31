@@ -109,9 +109,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR lpCmdLine, int) {
         if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
             HWND existing = FindWindowW(klara::TrayApp::kWindowClassName, nullptr);
             if (existing) {
-                ShowWindow(existing, SW_SHOW);
-                ShowWindow(existing, SW_RESTORE);
-                SetForegroundWindow(existing);
+                // Invoke TrayApp's flicker-free showFromTray() via IDM_OPEN_WINDOW instead of raw ShowWindow!
+                PostMessageW(existing, WM_COMMAND, 3001, 0);
             }
             CloseHandle(mutex);
             return 0;

@@ -1,6 +1,6 @@
 ; Klara Windows Installer Script (Inno Setup 6+)
 #ifndef AppVersion
-  #define AppVersion "1.4.5"
+  #define AppVersion "1.4.6"
 #endif
 
 [Setup]

@@ -60,8 +60,8 @@
 ## Quick Start
 
 1. Download from the **[Official Website](https://sukibayashi.github.io/klara/)** or **[GitHub Releases](https://github.com/sukibayashi/klara/releases/latest)**:
-   - **Windows Installer (Recommended)**: Run `Klara_v1.4.5_Setup.exe` for one-click setup and clean Windows Settings uninstall.
-   - **Portable ZIP**: Extract `Klara_v1.4.5_Win64.zip` (e.g. `D:\Tools\Klara`) and launch **`Klara.exe`**.
+   - **Windows Installer (Recommended)**: Run `Klara_v1.4.6_Setup.exe` for one-click setup and clean Windows Settings uninstall.
+   - **Portable ZIP**: Extract `Klara_v1.4.6_Win64.zip` (e.g. `D:\Tools\Klara`) and launch **`Klara.exe`**.
 2. **Enable Headphone / Speaker EQ (Left Pane, Standalone)**: Click **`Install Klara Engine`** at the top-left and check your playback device(s).
 
 ---

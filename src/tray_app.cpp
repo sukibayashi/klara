@@ -2112,11 +2112,16 @@ void CALLBACK TrayApp::winEventProc(HWINEVENTHOOK, DWORD, HWND, LONG, LONG, DWOR
 }
 
 void TrayApp::releaseUiResources() {
+    if (inRenderFrame_) {
+        releaseUiPending_ = true;
+        return;
+    }
+    releaseUiPending_ = false;
     if (imguiReady_) {
+        imguiReady_ = false;
         ImGui_ImplDX11_Shutdown();
         ImGui_ImplWin32_Shutdown();
         ImGui::DestroyContext();
-        imguiReady_ = false;
     }
     // Keep compact Alpha8 shared font atlas (~2.5MB CPU-only) so re-opening Main Window skips 220ms CJK rasterization,
     // while freeing the 4x larger RGBA32 upload staging copy & 100% destroying DX11/GPU resources!
@@ -2460,6 +2465,8 @@ bool TrayApp::ensureUiInitialized() {
 
     ImGui_ImplWin32_Init(hwnd_);
     ImGui_ImplDX11_Init(d3dDevice_, d3dContext_);
+    resizeWidth_ = 0;
+    resizeHeight_ = 0;
     imguiReady_ = true;
     if (!updateCheckedOnce_) {
         updateCheckedOnce_ = true;
@@ -2847,10 +2854,14 @@ int TrayApp::runMessageLoop() {
             if (!ensureUiInitialized()) break;
         }
 
-        if (resizeWidth_ != 0 && resizeHeight_ != 0) {
+        if (swapChain_ && resizeWidth_ != 0 && resizeHeight_ != 0) {
             cleanupRenderTarget();
-            swapChain_->ResizeBuffers(0, resizeWidth_, resizeHeight_, DXGI_FORMAT_UNKNOWN, 0);
+            HRESULT hrResize = swapChain_->ResizeBuffers(0, resizeWidth_, resizeHeight_, DXGI_FORMAT_UNKNOWN, 0);
             resizeWidth_ = resizeHeight_ = 0;
+            if (FAILED(hrResize)) {
+                dpiDirty_ = true;
+                continue;
+            }
             createRenderTarget();
         }
 
@@ -2864,7 +2875,16 @@ int TrayApp::runMessageLoop() {
 
         if (hideToTrayPending_) {
             hideToTrayPending_ = false;
+            minimizePending_ = false;
+            releaseUiPending_ = false;
             hideToTray();
+        } else if (minimizePending_) {
+            minimizePending_ = false;
+            ShowWindow(hwnd_, SW_MINIMIZE);
+        } else if (releaseUiPending_) {
+            releaseUiPending_ = false;
+            releaseUiResources();
+            SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
         }
     }
     return 0;
@@ -3133,10 +3153,10 @@ void TrayApp::drawCustomTitlebar(float width) {
     const float ctlW = S(42);
     const float ctlStartX = p.x + width - ctlW * 2.0f;
 
-    // 1) Minimize
+    // 1) Minimize (deferred after renderFrame so WM_SIZE/SIZE_MINIMIZED never destroys ImGuiContext mid-frame!)
     ImGui::SetCursorScreenPos(ImVec2(ctlStartX, p.y));
     if (ImGui::InvisibleButton("##WinMinBtn", ImVec2(ctlW, barH))) {
-        ShowWindow(hwnd_, SW_MINIMIZE);
+        minimizePending_ = true;
     }
     if (ImGui::IsItemHovered()) {
         dl->AddRectFilled(ImVec2(ctlStartX, p.y), ImVec2(ctlStartX + ctlW, p.y + barH),
@@ -3168,6 +3188,11 @@ void TrayApp::drawCustomTitlebar(float width) {
 
 void TrayApp::renderFrame() {
     if (!imguiReady_ || !d3dContext_ || !swapChain_ || !mainRtv_) return;
+    struct RenderFrameGuard {
+        bool& flag;
+        explicit RenderFrameGuard(bool& f) : flag(f) { flag = true; }
+        ~RenderFrameGuard() { flag = false; }
+    } frameGuard(inRenderFrame_);
 
     if (themeDirty_) {
         applyImGuiTheme();
@@ -3307,7 +3332,10 @@ void TrayApp::renderFrame() {
     d3dContext_->ClearRenderTargetView(mainRtv_, clearCol);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
 
-    swapChain_->Present(1, 0);
+    HRESULT hrPres = swapChain_->Present(1, 0);
+    if (hrPres == DXGI_ERROR_DEVICE_REMOVED || hrPres == DXGI_ERROR_DEVICE_RESET) {
+        dpiDirty_ = true;
+    }
 }
 
 void TrayApp::drawTopHeader(float width) {
@@ -6879,13 +6907,17 @@ void TrayApp::drawUpdateModal() {
         if (fontBold_) ImGui::PopFont();
 
         if (fontSmall_) ImGui::PushFont(fontSmall_);
-        ImGui::TextColored(th.textSecondary, L("当前版本 v%s   →   最新版本 %s（点击下方即可自动下载并重启替换）",
-                                               "Current v%s   →   Latest %s (auto-downloads & swaps on restart)"),
+        ImGui::TextColored(th.textSecondary,
+                           !info.exeDownloadUrl.empty()
+                               ? L("当前版本 v%s   →   最新版本 %s（点击下方即可自动下载并重启替换）",
+                                   "Current v%s   →   Latest %s (auto-downloads & swaps on restart)")
+                               : L("当前版本 v%s   →   最新版本 %s（点击下方即可前往下载最新版）",
+                                   "Current v%s   →   Latest %s (click below to download latest release)"),
                            effectiveVersion().c_str(), info.tagName.c_str());
         if (fontSmall_) ImGui::PopFont();
         ImGui::Dummy(ImVec2(1, S(6)));
 
-        // Release notes box (auto-selects matching language section from bilingual release notes & strips markdown tokens!)
+        // Release notes box (auto-selects matching language section from 5-language RELEASE_NOTES.md & strips markdown tokens!)
         ImGui::PushStyleColor(ImGuiCol_ChildBg, th.graphBg);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(12)));
         const float notesH = downloading || !dlErr.empty() ? S(146) : S(186);
@@ -6894,17 +6926,22 @@ void TrayApp::drawUpdateModal() {
             ImGui::TextColored(th.textSecondary, "%s", L("包含性能、音频体验与界面细节优化。", "Includes audio, performance, and UI polish."));
         } else {
             std::string body = info.releaseNotes;
-            const std::string enMark = "## English";
-            const std::string zhMark = "## 简体中文";
-            size_t enPos = body.find(enMark);
-            size_t zhPos = body.find(zhMark);
-            if (enPos != std::string::npos && zhPos != std::string::npos) {
-                const bool showZhNotes = (config_.language == AppLang::ZhCN || config_.language == AppLang::ZhTW);
-                if (!showZhNotes) {
-                    body = body.substr(enPos + enMark.size());
-                } else {
-                    size_t start = zhPos + zhMark.size();
-                    body = (enPos > start) ? body.substr(start, enPos - start) : body.substr(start);
+            const char* wantMark = "## English";
+            switch (config_.language) {
+                case AppLang::ZhCN: wantMark = "## 简体中文"; break;
+                case AppLang::ZhTW: wantMark = "## 繁體中文"; break;
+                case AppLang::JaJP: wantMark = "## 日本語"; break;
+                case AppLang::KoKR: wantMark = "## 한국어"; break;
+                default: wantMark = "## English"; break;
+            }
+            size_t secPos = body.find(wantMark);
+            if (secPos == std::string::npos) secPos = body.find("## English");
+            if (secPos != std::string::npos) {
+                size_t start = body.find('\n', secPos);
+                if (start != std::string::npos) {
+                    ++start;
+                    size_t nextSec = body.find("\n## ", start);
+                    body = (nextSec != std::string::npos) ? body.substr(start, nextSec - start) : body.substr(start);
                 }
             }
             // Strip lightweight markdown formatting (**, ###, ---) for clean plain typography inside ImGui
@@ -8244,8 +8281,8 @@ void TrayApp::startUpdateDownloadAsync() {
             PostMessageW(hwnd_, WM_COMMAND, IDM_EXIT, 0);
         } else {
             std::lock_guard<std::mutex> lk(updateMutex_);
-            updateDownloadErr_ = (config_.language == AppLang::EnUS)
-                ? "Failed to start update helper." : "无法启动自动更新脚本，请手动前往 GitHub 下载。";
+            updateDownloadErr_ = tr(config_.language, "无法启动自动更新脚本，请手动前往 GitHub 下载。",
+                                    "Failed to start update helper.");
         }
     });
 }
@@ -10435,7 +10472,7 @@ LRESULT CALLBACK TrayApp::staticWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
 }
 
 LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
-    if (imguiReady_ && ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) {
+    if (imguiReady_ && ImGui::GetCurrentContext() && ImGui_ImplWin32_WndProcHandler(hwnd, msg, wParam, lParam)) {
         return TRUE;
     }
 
@@ -10471,7 +10508,7 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             const int leftExclude = static_cast<int>(std::ceil(titleBrandRightX_));
             const int rightExclude = static_cast<int>(std::round(86.0f * uiScale_));
             if (pt.y >= 0 && pt.y < titleH && pt.x >= leftExclude && pt.x < w - rightExclude) {
-                if (!onboardingActive_ && (!imguiReady_ || !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))) {
+                if (!onboardingActive_ && (!imguiReady_ || !ImGui::GetCurrentContext() || !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId))) {
                     return HTCAPTION;
                 }
             }
@@ -10750,7 +10787,11 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
 
         case WM_CLOSE:
-            hideToTray();
+            if (inRenderFrame_) {
+                hideToTrayPending_ = true;
+            } else {
+                hideToTray();
+            }
             return 0;
 
         case WM_DESTROY:

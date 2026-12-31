@@ -691,7 +691,15 @@ static const Row kDict[] = {
     {"已为你打开免费虚拟声卡 VB-Cable 官网下载页。\n\n1. 下载解压后右键管理员运行 VBCABLE_Setup_x64.exe。\n2. 点击「Install Driver」完成安装。\n3. 回到 Klara 点击「刷新」即可自动选中 CABLE Input。",
      "已為你開啟免費虛擬音效卡 VB-Cable 官網下載頁。\n\n1. 下載解壓後右鍵以系統管理員身分執行 VBCABLE_Setup_x64.exe。\n2. 點擊「Install Driver」完成安裝。\n3. 回到 Klara 點擊「重新整理」即可自動選中 CABLE Input。",
      "無料仮想ケーブル VB-Cable 公式サイトを開きました。\n\n1. ZIP を展開し、VBCABLE_Setup_x64.exe を管理者として実行します。\n2.「Install Driver」をクリックして導入します。\n3. Klara に戻り「更新」を押すと CABLE Input が自動選択されます。",
-     "무료 가상 케이블 VB-Cable 공식 다운로드 페이지를 열었습니다.\n\n1. 압축 해제 후 VBCABLE_Setup_x64.exe를 관리자 권한으로 실행하세요.\n2. 'Install Driver'를 클릭해 설치합니다.\n3. Klara로 돌아와 '새로고침'을 누르면 CABLE Input이 자동 선택됩니다."}
+     "무료 가상 케이블 VB-Cable 공식 다운로드 페이지를 열었습니다.\n\n1. 압축 해제 후 VBCABLE_Setup_x64.exe를 관리자 권한으로 실행하세요.\n2. 'Install Driver'를 클릭해 설치합니다.\n3. Klara로 돌아와 '새로고침'을 누르면 CABLE Input이 자동 선택됩니다."},
+    {"当前版本 v%s   →   最新版本 %s（点击下方即可前往下载最新版）",
+     "目前版本 v%s   →   最新版本 %s（點擊下方即可前往下載最新版）",
+     "現在 v%s   →   最新 %s（下ボタンから最新版をダウンロードできます）",
+     "현재 v%s   →   최신 %s (아래 버튼으로 최신 버전을 다운로드하세요)"},
+    {"无法启动自动更新脚本，请手动前往 GitHub 下载。",
+     "無法啟動自動更新腳本，請手動前往 GitHub 下載。",
+     "自動更新の起動に失敗しました。GitHub から手動でダウンロードしてください。",
+     "자동 업데이트를 시작하지 못했습니다. GitHub에서 수동으로 다운로드해 주세요."}
 };
 
 const std::unordered_map<std::string_view, LangPack>& getDict() {

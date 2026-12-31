@@ -1,99 +1,84 @@
-# Klara v1.4.5
+# Klara v1.4.6
 
 ## 简体中文
 
-**清澜 Klara v1.4.5 — 轻巧安静的 Windows 调音与 AI 降噪助手**
+**清澜 Klara v1.4.6 — 稳定性修复与体验打磨**
 
-让声音回归清澈，让调音归于纯粹。告别臃肿驱动与强制登录，打开即用。
-
-- **独立运行，装上即用**：系统级调音不依赖其他软件，自动记住每台耳机或音箱的专属配置，随时一键无损还原系统原声。
-- **智能调音，听见专属音色**：内置 5,000+ 耳机型号一键匹配，支持听感测听与听歌盲选，无需懂参数即可调出顺耳好声音。
-- **AI 降噪，只留清晰人声**：实时滤除键盘声、风扇底噪与房间回声，游戏时自动省电不掉帧；内置自然人声美化、趣味变声与插拔自动重连。
-- **轻点托盘，声音尽在掌握**：左键单击右下角图标瞬间滑出小窗，一键切耳机/音箱、切预设、一键禁麦与滚轮 1% 微调音量，后台零显卡占用。
-- **进游戏听脚步，退游戏享音乐**：内置 12 款热门 FPS 一键勾选清单与 6 套实测预设（含 Apex / 守望先锋专属曲线），启动自动切换、退出即刻还原。
-- **全屏快捷键与 5 语原生界面**：支持全屏快捷键与柔和提示音，安心兼容主流反作弊；原生支持 5 国语言与浅暗双主题。
+- **修复最小化闪退**：彻底修复点击窗口右上角「最小化 `—`」时在渲染帧中途释放界面上下文导致的崩溃，并增加全链路帧内重入保护与上下文空指针防护。
+- **修复休眠/显卡重置后黑屏**：自动检测 DirectX 11 设备丢失或显卡驱动重置并在后台无感重建渲染环境，唤醒电脑更稳定。
+- **优化重复启动主窗口唤起**：软件已隐藏至托盘时，再次双击桌面图标将平滑唤起主窗口，消除黑屏闪烁并自动同步音频状态。
+- **完善 5 国语言更新说明解析**：软件内「检查更新」弹窗现可按当前界面语言精准展示对应语言的更新日志，并统一引导下载完整安装版或便携版。
+- **清爽精简发版附件**：Release 仅提供安装版、便携版与校验文件，避免误下裸程序文件。
 
 **下载与验证**
-- **一键安装版（推荐）**：`Klara_v1.4.5_Setup.exe`（支持开始菜单与 Windows 设置一键无损卸载）
-- **绿色便携版**：`Klara_v1.4.5_Win64.zip`（解压即用，内置 `Uninstall.exe` 无损卸载器）
-- 两个版本均已内置开源 DeepFilterNet3 模型与 6 套官方实测预设；所有文件由 GitHub Actions 云端透明编译，并附 `SHA256SUMS.txt` 校验值。
+- **一键安装版（推荐）**：`Klara_v1.4.6_Setup.exe`（支持开始菜单与 Windows 设置一键无损卸载）
+- **绿色便携版**：`Klara_v1.4.6_Win64.zip`（解压即用，内置 `Uninstall.exe` 无损卸载器）
+- 两个版本均已内置开源 DeepFilterNet3 模型与 6 套官方实测预设，所有文件由 GitHub Actions 云端透明编译并附 `SHA256SUMS.txt`。
 
 ---
 
 ## 繁體中文
 
-**清瀾 Klara v1.4.5 — 輕巧安靜的 Windows 調音與 AI 降噪助手**
+**清瀾 Klara v1.4.6 — 穩定性修復與體驗打磨**
 
-讓聲音回歸清澈，讓調音歸於純粹。告別臃腫驅動與強制登入，打開即用。
-
-- **獨立執行，裝上即用**：系統級調音不依賴其他軟體，自動記住每副耳機與喇叭的專屬配置，隨時一鍵無損還原系統原聲。
-- **智慧調音，聽見專屬音色**：內建 5,000+ 耳機型號一鍵配對，支援聽感測聽與聽歌盲選，無需懂參數即可完成調音。
-- **AI 降噪，只留清晰人聲**：即時濾除鍵盤聲、風扇底噪與房間回音，遊戲時自動省電不掉幀；支援自然人聲美化、趣味變聲與插拔自動重連。
-- **輕點系統匣，聲音盡在掌握**：左鍵單擊圖示瞬間滑出小窗，快速切換輸出裝置、預設、靜音與 1% 滾輪音量微調，背景零顯卡佔用。
-- **進遊戲聽腳步，退遊戲享音樂**：內建 12 款熱門 FPS 一鍵勾選清單與 6 套實測預設（含 Apex / 鬥陣特攻專屬曲線），進出遊戲自動切換。
-- **全螢幕快捷鍵與 5 語原生介面**：免切桌面一鍵控音、安心相容主流反作弊；原生支援 5 種語言與淺暗雙主題。
+- **修復最小化閃退**：徹底修復點擊視窗右上角「最小化 `—`」時在渲染中途釋放介面資源導致的崩潰，並加入完整幀內重入保護。
+- **修復休眠／顯卡重設後黑屏**：自動偵測 DirectX 11 裝置遺失或驅動重設並無感重建畫面，喚醒電腦更穩定。
+- **優化重複啟動喚醒體驗**：程式已收納至系統匣時，再次雙擊桌面捷徑將平滑喚出主視窗，消除短暫黑屏閃爍。
+- **完善 5 國語言更新說明**：軟體內建更新視窗依目前介面語言精準顯示對應更新紀錄，並引導下載完整安裝版或可攜版。
+- **精簡發版附件**：Release 僅提供安裝版、可攜版與雜湊校驗檔，避免誤載單一執行檔。
 
 **下載與驗證**
-- **一鍵安裝版（推薦）**：`Klara_v1.4.5_Setup.exe`（支援開始功能表與 Windows 設定一鍵無損移除）
-- **綠色可攜版**：`Klara_v1.4.5_Win64.zip`（解壓即用，內建 `Uninstall.exe` 無損移除工具）
-- 兩個版本皆內建開源 DeepFilterNet3 模型與 6 套官方實測預設，並附 `SHA256SUMS.txt` 供獨立驗證。
+- **一鍵安裝版（推薦）**：`Klara_v1.4.6_Setup.exe`（支援開始功能表與 Windows 設定一鍵無損移除）
+- **綠色可攜版**：`Klara_v1.4.6_Win64.zip`（解壓即用，內建 `Uninstall.exe` 無損移除工具）
+- 兩個版本皆內建開源 DeepFilterNet3 模型與 6 套官方實測預設，並附 `SHA256SUMS.txt` 供驗證。
 
 ---
 
 ## English
 
-**Klara v1.4.5 — Quiet, Lightweight Windows Audio Tuning & AI Noise Removal**
+**Klara v1.4.6 — Stability Fixes & Polish**
 
-Pure clarity for your voice, effortless craft for your ears. No bloated drivers, no forced logins.
-
-- **Install once, works standalone**: System-wide audio tuning with zero external EQ dependencies. Remembers a separate profile per headphone or speaker and restores stock sound cleanly anytime.
-- **Sound tuned to your ears**: Search 5,000+ headphone models in one click, or run a quick listening test to shape your ideal sound with zero jargon.
-- **AI noise removal for pure voice**: Removes keyboard clicks, fan hum, and room echo in real time with ultra-light in-game mode, vocal polish, voice FX, and automatic device reconnect.
-- **A better Windows sound menu**: Click the tray icon once for instant output switching, EQ presets, one-click mic mute with gentle droplet chimes, and a smooth 1% scroll volume slider (0% idle GPU).
-- **Footsteps in-game, music off-game**: Built-in 12 popular FPS checklist and 6 measured presets (including dedicated Apex Legends & Overwatch profiles) with automatic launch/exit switching.
-- **Fullscreen hotkeys & 5 native languages**: Anti-cheat friendly global shortcuts plus Light/Dark themes in English, 简体中文, 繁體中文, 日本語, and 한국어.
+- **Fixed Minimize Crash**: Resolved a crash triggered when clicking the top-right Minimize button while a UI frame was still rendering, backed by a full in-frame re-entrancy guard and context safety checks.
+- **GPU Reset / Sleep Recovery**: Automatically detects DirectX 11 device-removed or driver-reset events and cleanly recovers the UI without black screens.
+- **Flicker-Free Single-Instance Restore**: Re-launching Klara from Desktop or Start Menu while hidden in the tray now smoothly invokes `showFromTray()` with zero uninitialized frame flash.
+- **5-Language In-App Release Notes**: The in-app Update modal now cleanly extracts the matching language section from 5-language release notes and directs cleanly to the full installer or portable package.
+- **Cleaner Release Assets**: Releases now ship only the Windows Installer, Portable ZIP, and `SHA256SUMS.txt`.
 
 **Download & Verification**
-- **Windows Installer (Recommended)**: `Klara_v1.4.5_Setup.exe` (one-click setup with clean Windows Settings uninstall)
-- **Portable ZIP**: `Klara_v1.4.5_Win64.zip` (extract and run, bundles lossless `Uninstall.exe`)
+- **Windows Installer (Recommended)**: `Klara_v1.4.6_Setup.exe` (one-click setup with clean Windows Settings uninstall)
+- **Portable ZIP**: `Klara_v1.4.6_Win64.zip` (extract and run, bundles lossless `Uninstall.exe`)
 - Both packages include open-source DeepFilterNet3 and all 6 official presets, built transparently via GitHub Actions with `SHA256SUMS.txt`.
 
 ---
 
 ## 日本語
 
-**Klara v1.4.5 — 軽くて静かな Windows 調音＆AI ノイズ除去ツール**
+**Klara v1.4.6 — 安定性修正と改善**
 
-澄みわたる声、研ぎ澄まされた音。重たいドライバもログイン強制も不要、開いてすぐ使えます。
-
-- **単体動作、入れるだけで完結**：外部 EQ ソフト不要。ヘッドホンやスピーカーごとの設定を自動記憶し、いつでも元通りに戻せます。
-- **あなたの耳に合うスマート調音**：5,000 機種以上のヘッドホンに即対応。簡単な聴感テストだけで好みの音へ自動調整。
-- **AI ノイズ除去で声だけクリア**：キーボード音・ファン音・部屋の反響をリアルタイム除去。ゲーム中は自動省電力化し、ボイス補正や機器再接続も対応。
-- **トレイをひと押し、音を自在に**：ワンクリックで滑らかに開き、出力切替・プリセット・マイクミュート・1% 音量調整を即完了（待機時 GPU 0%）。
-- **ゲーム中は足音、終了後は音楽へ**：人気 FPS 12 タイトルのチェックリストと 6 種の公式プリセット（Apex / Overwatch 専用含む）で自動切替。
-- **フルスクリーン操作＆5 言語対応**：アンチチート安全のグローバルショートカット、ライト／ダーク切替、5 言語ネイティブ対応。
+- **最小化時のクラッシュを修正**：タイトルバー右上の最小化ボタン押下時に描画途中で UI コンテキストが破棄される不具合を根本修正し、再入防止ガードを追加しました。
+- **スリープ復帰・GPU リセット耐性を強化**：DirectX 11 デバイスロストを自動検知して安全に再初期化し、黒画面を防ぎます。
+- **二重起動時の復帰を滑らかに改善**：トレイ収納中にショートカットから再起動した際、ちらつきなくメインウィンドウを復元します。
+- **アプリ内更新通知の 5 言語対応を強化**：現在の表示言語に一致する更新履歴のみを正確に抽出し、インストーラー版／ポータブル版へ分かりやすく案内します。
+- **配布ファイルを整理**：Release 添付をインストーラー・ポータブル ZIP・`SHA256SUMS.txt` の 3 点に統一しました。
 
 **ダウンロードと検証**
-- **インストーラー版（おすすめ）**：`Klara_v1.4.5_Setup.exe`（Windows 設定から無損失アンインストール対応）
-- **ポータブル ZIP 版**：`Klara_v1.4.5_Win64.zip`（展開して即実行、無損失 `Uninstall.exe` 同梱）
-- 両パッケージに DeepFilterNet3 モデル・公式プリセット 6 種を同梱し、GitHub Actions の公開ビルドと `SHA256SUMS.txt` を付属しています。
+- **インストーラー版（おすすめ）**：`Klara_v1.4.6_Setup.exe`（Windows 設定から無損失アンインストール対応）
+- **ポータブル ZIP 版**：`Klara_v1.4.6_Win64.zip`（展開して即実行、無損失 `Uninstall.exe` 同梱）
+- 両パッケージに DeepFilterNet3 モデル・公式プリセット 6 種を同梱し、GitHub Actions 公開ビルドと `SHA256SUMS.txt` を付属しています。
 
 ---
 
 ## 한국어
 
-**Klara v1.4.5 — 가볍고 조용한 Windows 사운드 튜닝 & AI 노이즈 제거**
+**Klara v1.4.6 — 안정성 수정 및 개선**
 
-소리는 맑고 선명하게, 튜닝은 간결하게. 무거운 드라이버와 강제 로그인 없이 바로 시작하세요.
-
-- **설치 한 번으로 단독 실행**: 외부 EQ 프로그램 없이 작동합니다. 헤드폰과 스피커별 설정을 기억하며 언제든 순정 상태로 깔끔하게 복원합니다.
-- **내 귀에 맞춘 스마트 튜닝**: 5,000종 이상의 헤드폰 원클릭 매칭과 간편 청감 테스트로 전문 지식 없이도 편안한 소리를 완성합니다.
-- **AI 노이즈 제거로 선명한 목소리**: 키보드·팬 소음과 방 울림을 실시간 제거하고 게임 중에는 초경량 모드로 전환합니다. 보이스 보정과 자동 재연결 지원.
-- **트레이 한 번 클릭으로 사운드 제어**: 출력 장치 전환, 프리셋 변경, 원클릭 마이크 음소거, 1% 휠 볼륨 조절을 한 번에 처리합니다(대기 GPU 0%).
-- **게임할 땐 발소리, 끝나면 음악**: 인기 FPS 12종 체크리스트와 공식 프리셋 6종(Apex / 오버워치 전용 포함)으로 자동 전환.
-- **전체 화면 단축키 & 5개 언어 기본 지원**: 안티치트 안전 단축키, 라이트/다크 테마, 5개 언어 네이티브 UI 지원.
+- **최소화 시 강제 종료 수정**: 창 우측 상단 최소화 버튼 클릭 시 렌더링 도중 UI 컨텍스트가 해제되며 발생하던 크래시를 근본 해결하고 프레임 재진입 보호 가드를 추가했습니다.
+- **절전 복귀 및 GPU 리셋 자동 복구**: DirectX 11 장치 손실이나 드라이버 리셋을 감지해 검은 화면 없이 안전하게 복구합니다.
+- **중복 실행 시 매끄러운 창 복원**: 트레이에 숨겨진 상태에서 아이콘을 다시 실행하면 깜빡임 없이 메인 창을 부드럽게 엽니다.
+- **앱 내 5개 언어 업데이트 안내 개선**: 현재 인터페이스 언어에 맞는 업데이트 내역만 정확히 표시하고 설치 버전/포터블 버전 다운로드를 안내합니다.
+- **릴리스 파일 정리**: 설치 파일, 포터블 ZIP, `SHA256SUMS.txt` 3가지만 깔끔하게 제공합니다.
 
 **다운로드 및 검증**
-- **설치 버전(추천)**: `Klara_v1.4.5_Setup.exe` (Windows 설정에서 무손실 제거 지원)
-- **포터블 ZIP 버전**: `Klara_v1.4.5_Win64.zip` (압축 해제 후 바로 실행, 무손실 `Uninstall.exe` 포함)
+- **설치 버전(추천)**: `Klara_v1.4.6_Setup.exe` (Windows 설정에서 무손실 제거 지원)
+- **포터블 ZIP 버전**: `Klara_v1.4.6_Win64.zip` (압축 해제 후 바로 실행, 무손실 `Uninstall.exe` 포함)
 - 두 버전 모두 DeepFilterNet3 모델과 공식 프리셋 6종을 포함하며 GitHub Actions 공개 빌드 및 `SHA256SUMS.txt`를 제공합니다.
