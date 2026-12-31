@@ -118,8 +118,8 @@ const I18N = {
     brandName: "Klara",
     navFeatures: "Features", navFlyout: "Quick Flyout", navGuide: "Mic Guide", navFaq: "FAQ & Specs", navSupport: "Support",
     heroBadge: "Free & Lightweight · 0% Idle GPU · Open Source",
-    heroTitle: "Pure clarity for your voice<br/>Effortless craft for your ears",
-    heroSub: "No bloated drivers or forced logins<br/>Quiet Windows headphone tuning and AI mic noise removal, ready in seconds",
+    heroTitle: "Clarity for your voice<br/>Craft for your ears",
+    heroSub: "No bloated drivers or forced logins<br/>Quiet headphone tuning and AI mic denoising, ready in seconds",
     heroDownload: "Free Download (Win64)", heroSource: "Browse Source on GitHub",
     heroMeta: "Windows 10/11 (64-bit) · Installer & Portable ZIP · Lossless Restore",
     themeLight: "Ceramic White", themeDark: "Charcoal Dark",
@@ -543,7 +543,8 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 function initInteractiveDemoGui() {
-  // Clean 2-preset static-node Klara EQ Showcase (Card 3 — sculpted rounded ocean-wave arcs + aspect-independent circular HTML pin)
+  // Real 48 kHz RBJ biquad EQ visualizer driven directly by Klara_Normal.txt & Klara_Game_Footstep.txt
+  // Mapped onto the exact [20Hz, 100Hz, 1kHz, 10kHz, 20kHz] axis ticks (x = 0, 90, 180, 270, 360)
   const eqPath = document.getElementById("demoEqPath");
   const eqFill = document.getElementById("demoEqFill");
   const eqPin = document.getElementById("demoEqPin");
@@ -555,34 +556,92 @@ function initInteractiveDemoGui() {
     normal: {
       isGame: false,
       label: "Klara_Normal",
-      freqText: "2.6 kHz",
-      gainText: "+3.8 dB",
-      focusX: 256,
-      focusY: 28,
-      // Warm musical twin-hill curve: lush bass swell on left, relaxed midrange valley, silky vocal/air crest on right
-      path:
-        "M 0,56 " +
-        "C 24,42 44,32 72,32 " +
-        "C 108,32 130,82 168,82 " +
-        "C 206,82 222,28 256,28 " +
-        "C 288,28 300,72 326,72 " +
-        "C 342,72 350,58 360,48"
+      freqText: "2.85 kHz",
+      gainText: "+3.5 dB",
+      // Authentic filters from eq_profiles/Klara_Normal.txt
+      filters: [
+        { type: "LS", fc: 75.0,  gain:  2.0, q: 0.71 },
+        { type: "PK", fc: 230.0, gain: -0.3, q: 1.20 },
+        { type: "PK", fc: 920.0, gain: -1.4, q: 0.90 },
+        { type: "PK", fc: 2850.0, gain:  3.5, q: 0.92 },
+        { type: "PK", fc: 5750.0, gain: -1.9, q: 2.00 },
+        { type: "HS", fc: 12500.0, gain:  2.6, q: 0.71 }
+      ]
     },
     game: {
       isGame: true,
-      label: "Klara_Game_Balanced",
-      freqText: "3.2 kHz",
-      gainText: "+4.2 dB",
-      focusX: 214,
-      focusY: 16,
-      // Dramatic tactical FPS footstep ridge: deep low-rumble cut on left -> bold central-right footstep peak -> gunshot-taming treble drop
-      path:
-        "M 0,100 " +
-        "C 36,98 68,94 104,88 " +
-        "C 148,80 174,16 214,16 " +
-        "C 254,16 276,86 316,86 " +
-        "C 336,86 348,82 360,84"
+      label: "Klara_Game_Footstep",
+      freqText: "4.8 kHz",
+      gainText: "+3.8 dB",
+      // Authentic filters from eq_profiles/Klara_Game_Footstep.txt
+      filters: [
+        { type: "LS", fc: 115.0, gain: -5.0, q: 0.71 },
+        { type: "PK", fc: 250.0, gain: -1.5, q: 1.15 },
+        { type: "PK", fc: 1200.0, gain:  1.2, q: 1.00 },
+        { type: "PK", fc: 2600.0, gain:  3.4, q: 1.00 },
+        { type: "PK", fc: 4800.0, gain:  3.8, q: 1.30 },
+        { type: "PK", fc: 7800.0, gain: -2.2, q: 1.90 }
+      ]
     }
+  };
+
+  const AXIS_STOPS = [
+    [0, 20],
+    [90, 100],
+    [180, 1000],
+    [270, 10000],
+    [360, 20000]
+  ];
+
+  const xToFreq = (x) => {
+    for (let i = 0; i < AXIS_STOPS.length - 1; i++) {
+      const [x0, f0] = AXIS_STOPS[i];
+      const [x1, f1] = AXIS_STOPS[i + 1];
+      if (x <= x1) {
+        const t = (x - x0) / (x1 - x0);
+        return f0 * Math.pow(f1 / f0, t);
+      }
+    }
+    return 20000;
+  };
+
+  const biquadDb = (freq, flt) => {
+    const fs = 48000;
+    const A = Math.pow(10, flt.gain / 40);
+    const w0 = (2 * Math.PI * flt.fc) / fs;
+    const cw = Math.cos(w0);
+    const sw = Math.sin(w0);
+    const alpha = sw / (2 * flt.q);
+    let b0, b1, b2, a0, a1, a2;
+    if (flt.type === "PK") {
+      b0 = 1 + alpha * A; b1 = -2 * cw; b2 = 1 - alpha * A;
+      a0 = 1 + alpha / A; a1 = -2 * cw; a2 = 1 - alpha / A;
+    } else if (flt.type === "LS") {
+      const s = 2 * Math.sqrt(A) * alpha;
+      b0 = A * ((A + 1) - (A - 1) * cw + s);
+      b1 = 2 * A * ((A - 1) - (A + 1) * cw);
+      b2 = A * ((A + 1) - (A - 1) * cw - s);
+      a0 = (A + 1) + (A - 1) * cw + s;
+      a1 = -2 * ((A - 1) + (A + 1) * cw);
+      a2 = (A + 1) + (A - 1) * cw - s;
+    } else {
+      const s = 2 * Math.sqrt(A) * alpha;
+      b0 = A * ((A + 1) + (A - 1) * cw + s);
+      b1 = -2 * A * ((A - 1) + (A + 1) * cw);
+      b2 = A * ((A + 1) + (A - 1) * cw - s);
+      a0 = (A + 1) - (A - 1) * cw + s;
+      a1 = 2 * ((A - 1) - (A + 1) * cw);
+      a2 = (A + 1) - (A - 1) * cw - s;
+    }
+    const w = (2 * Math.PI * freq) / fs;
+    const c1 = Math.cos(w), s1 = Math.sin(w);
+    const c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+    const nr = b0 + b1 * c1 + b2 * c2;
+    const ni = -(b1 * s1 + b2 * s2);
+    const dr = a0 + a1 * c1 + a2 * c2;
+    const di = -(a1 * s1 + a2 * s2);
+    const mag2 = (nr * nr + ni * ni) / Math.max(1e-12, dr * dr + di * di);
+    return 10 * Math.log10(Math.max(1e-12, mag2));
   };
 
   let curPreset = "normal";
@@ -590,15 +649,35 @@ function initInteractiveDemoGui() {
   const renderEq = () => {
     if (!eqPath || !eqFill || !eqPin) return;
     const p = PRESETS[curPreset];
-    eqPath.setAttribute("d", p.path);
-    eqFill.setAttribute("d", `${p.path} L 360,120 L 0,120 Z`);
+    const pts = [];
+    let bestX = 220;
+    let bestY = 60;
+    let bestDb = -999;
+
+    for (let x = 0; x <= 360; x += 3) {
+      const f = xToFreq(x);
+      let db = 0;
+      for (const flt of p.filters) db += biquadDb(f, flt);
+      // Map ±6.0 dB onto [14..106] around 0 dB centerline y=60 (authentic relative scale, zero flat-top clipping)
+      const y = 60 - (db / 6.0) * 46;
+      pts.push([x, y]);
+      if (x >= 180 && x <= 265 && db > bestDb) {
+        bestDb = db;
+        bestX = x;
+        bestY = y;
+      }
+    }
+
+    const dLine = pts.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x},${y.toFixed(2)}`).join(" ");
+    eqPath.setAttribute("d", dLine);
+    eqFill.setAttribute("d", `${dLine} L 360,120 L 0,120 Z`);
 
     const accentColor = p.isGame ? "var(--orange)" : "var(--accent)";
     eqPath.setAttribute("stroke", accentColor);
     eqFill.setAttribute("fill", p.isGame ? "url(#eqAreaOrange)" : "url(#eqArea)");
 
-    eqPin.style.left = `${(p.focusX / 360) * 100}%`;
-    eqPin.style.top = `${(p.focusY / 120) * 100}%`;
+    eqPin.style.left = `${(bestX / 360) * 100}%`;
+    eqPin.style.top = `${(bestY / 120) * 100}%`;
     eqPin.classList.toggle("is-game", p.isGame);
 
     if (eqFreqEl) eqFreqEl.textContent = p.freqText;

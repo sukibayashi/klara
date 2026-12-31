@@ -434,9 +434,10 @@ def check_versions_docs_and_release():
         fail("docs", "Transparent-corner WebP screenshots (.showcase-stage / .framed-shot) must NOT clip with CSS border-radius/overflow:hidden (use filter: drop-shadow instead)")
     if 'grid-template-areas:' not in sty_css or '"media"' not in sty_css or 'querySelector(".game-media")' not in app_js:
         fail("docs", "Portrait Auto Game EQ must center scaled .game-media between header & bullets and sync wave vertically to .game-media")
-    fx_matches = [int(v) for v in re.findall(r"\bfocusX\s*:\s*(\d+)", app_js)]
-    if len(fx_matches) < 2 or abs(fx_matches[0] - fx_matches[1]) < 30:
-        fail("docs", f"Card 3 Normal vs Game EQ curves must have clearly distinct focusX peaks (|dx| >= 30), got: {fx_matches}")
+    if "biquadDb" not in app_js or "2850.0" not in app_js or "4800.0" not in app_js or "12500.0" not in app_js:
+        fail("docs", "Card 3 EQ chart must compute authentic RBJ biquad curves from real Klara_Normal.txt & Klara_Game_Footstep.txt filters")
+    if ":lang(zh-Hans) .hero-title" not in sty_css or "letter-spacing: 0.045em" not in sty_css:
+        fail("docs", "CJK .hero-title must use positive letter-spacing (>= 0.04em) and weight 700 instead of cramped negative Latin tracking")
 
     # Verify every CSS custom property var(--xxx) used in docs/index.html or docs/style.css is actually defined in style.css
     defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", sty_css))
