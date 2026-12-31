@@ -276,6 +276,8 @@ def check_tray_app_safety():
     main_txt = read_utf8(os.path.join(REPO, "src", "main.cpp"))
     if "PostMessageW(existing, WM_COMMAND, 3001, 0)" not in main_txt:
         fail("crash-guard", "src/main.cpp single-instance restore must post IDM_OPEN_WINDOW (3001) to invoke flicker-free showFromTray()")
+    if 'L"__default__"' not in txt or txt.count('L"Klara_Game_Overwatch.txt"') < 2:
+        fail("game-bind", "Overwatch (and Apex) must auto-bind dedicated presets on both init() migration and addGameProcess() while respecting explicit __default__ override")
 
     if not any(
         e.startswith(prefix)

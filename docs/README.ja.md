@@ -59,8 +59,8 @@
 ## クイックスタート
 
 1. **[公式サイト](https://sukibayashi.github.io/klara/)** または **[GitHub Releases](https://github.com/sukibayashi/klara/releases/latest)** からダウンロード：
-   - **インストーラー版（おすすめ）**：`Klara_v1.4.6_Setup.exe` を実行してワンクリック導入（Windows 設定から無損失アンインストール対応）。
-   - **ポータブル ZIP 版**：`Klara_v1.4.6_Win64.zip` を展開して **`Klara.exe`** を起動。
+   - **インストーラー版（おすすめ）**：`Klara_v1.4.5_Setup.exe` を実行してワンクリック導入（Windows 設定から無損失アンインストール対応）。
+   - **ポータブル ZIP 版**：`Klara_v1.4.5_Win64.zip` を展開して **`Klara.exe`** を起動。
 2. 左上の **`Klara エンジンを導入`** からお使いの再生デバイスを選択すれば、すぐにシステム調音が有効になります。
 
 ---

@@ -2487,6 +2487,27 @@ bool TrayApp::init(bool startMinimized) {
     }
 
     refreshEqProfiles();
+    // Auto-bind dedicated official game presets (Apex / Overwatch) for existing configs that predate them,
+    // while respecting any explicit user override (including "__default__" when user deliberately picks Default Game EQ).
+    {
+        bool boundAny = false;
+        std::error_code ec;
+        const std::filesystem::path profDir(eqEngine_.localProfilesDir());
+        for (const auto& gp : config_.gameProcesses) {
+            const std::wstring lower = ConfigStore::toLower(gp);
+            if (config_.gameEqBindings.find(lower) != config_.gameEqBindings.end()) continue;
+            if (lower.find(L"r5apex") != std::wstring::npos &&
+                std::filesystem::exists(profDir / L"Klara_Game_APEX.txt", ec)) {
+                config_.gameEqBindings[lower] = L"Klara_Game_APEX.txt";
+                boundAny = true;
+            } else if (lower.find(L"overwatch") != std::wstring::npos &&
+                       std::filesystem::exists(profDir / L"Klara_Game_Overwatch.txt", ec)) {
+                config_.gameEqBindings[lower] = L"Klara_Game_Overwatch.txt";
+                boundAny = true;
+            }
+        }
+        if (boundAny) saveConfig();
+    }
     refreshVoiceProfiles();
     refreshAudioDevices();
     refreshApoStatus();
@@ -5628,8 +5649,8 @@ void TrayApp::drawGameManagerModal() {
 
             if (fontSmall_) ImGui::PushFont(fontSmall_);
             ImGui::TextColored(th.textSecondary, "%s",
-                L("点击勾选热门游戏即可一键加入自动监控（勾选 Apex Legends 将自动绑定 Klara_Game_APEX）：",
-                  "Click to check popular games for instant Auto Game EQ (Apex Legends auto-binds Klara_Game_APEX):"));
+                L("点击勾选热门游戏即可一键加入自动监控（Apex / 守望先锋将自动匹配专属预设）：",
+                  "Click to check popular games for instant Auto Game EQ (Apex & Overwatch auto-bind dedicated presets):"));
             if (fontSmall_) ImGui::PopFont();
             ImGui::Dummy(ImVec2(1, S(6)));
 
@@ -5749,7 +5770,8 @@ void TrayApp::drawGameManagerModal() {
                 const std::wstring gpLower = ConfigStore::toLower(gp);
                 bool isRun = (!activeGameName_.empty() && gpLower == ConfigStore::toLower(activeGameName_));
                 auto bindIt = config_.gameEqBindings.find(gpLower);
-                const bool hasCustomEq = (bindIt != config_.gameEqBindings.end() && !bindIt->second.empty());
+                const bool hasCustomEq = (bindIt != config_.gameEqBindings.end() &&
+                                          !bindIt->second.empty() && bindIt->second != L"__default__");
                 const bool isDraggedCard = (isDraggingAny && sGameDragMoved && sGameDragFrom == static_cast<int>(i));
                 ImGui::PushID(static_cast<int>(i));
 
@@ -5883,7 +5905,7 @@ void TrayApp::drawGameManagerModal() {
                 }
                 if (ddChanged) {
                     if (newBindIdx == 0) {
-                        config_.gameEqBindings.erase(gpLower);
+                        config_.gameEqBindings[gpLower] = L"__default__";
                     } else if (newBindIdx >= 1 && newBindIdx <= static_cast<int>(eqProfiles_.size())) {
                         config_.gameEqBindings[gpLower] = eqProfiles_[newBindIdx - 1];
                     }
@@ -9493,7 +9515,7 @@ void TrayApp::pushDspParams() {
 std::wstring TrayApp::resolveActiveGameEqFile() const {
     if (!activeGameName_.empty()) {
         auto it = config_.gameEqBindings.find(ConfigStore::toLower(activeGameName_));
-        if (it != config_.gameEqBindings.end() && !it->second.empty()) {
+        if (it != config_.gameEqBindings.end() && !it->second.empty() && it->second != L"__default__") {
             std::error_code ec;
             if (std::filesystem::exists(std::filesystem::path(eqEngine_.localProfilesDir()) / it->second, ec)) {
                 return it->second;
