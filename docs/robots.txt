@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sukibayashi.github.io/klara/sitemap.xml

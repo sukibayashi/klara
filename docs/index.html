@@ -1,16 +1,132 @@
 <!DOCTYPE html>
-<html lang="zh-Hans" data-theme="light">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>清澜 Klara — 轻巧安静的 Windows 调音与 AI 降噪助手</title>
-  <meta name="description" content="Lightweight free open-source Windows audio equalizer and AI microphone noise cancellation studio. 0% idle GPU, ~12 MB RAM, 5,000+ headphone tuning, quick tray flyout." />
+  <title>Klara — Lightweight Windows Audio EQ &amp; AI Mic Denoiser</title>
+  <meta name="description" content="Free, open-source Windows system equalizer and real-time AI microphone denoiser. 5,000+ headphone tuning, Auto Game EQ, 100 Hz tray flyout, 0% idle GPU." />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+  <meta name="author" content="Panpanda318" />
+  <meta name="application-name" content="Klara" />
+  <meta name="theme-color" content="#f5f7fa" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#0b0d11" media="(prefers-color-scheme: dark)" />
+
+  <!-- Canonical & Multilingual Hreflang -->
+  <link rel="canonical" href="https://sukibayashi.github.io/klara/" />
+  <link rel="alternate" hreflang="x-default" href="https://sukibayashi.github.io/klara/" />
+  <link rel="alternate" hreflang="en" href="https://sukibayashi.github.io/klara/?lang=en" />
+  <link rel="alternate" hreflang="zh-Hans" href="https://sukibayashi.github.io/klara/?lang=zh-Hans" />
+  <link rel="alternate" hreflang="zh-Hant" href="https://sukibayashi.github.io/klara/?lang=zh-Hant" />
+  <link rel="alternate" hreflang="ja" href="https://sukibayashi.github.io/klara/?lang=ja" />
+  <link rel="alternate" hreflang="ko" href="https://sukibayashi.github.io/klara/?lang=ko" />
+
+  <!-- Open Graph (Telegram, Discord, Reddit, LINE, KakaoTalk, Facebook, Slack) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Klara" />
+  <meta property="og:url" content="https://sukibayashi.github.io/klara/" />
+  <meta property="og:title" content="Klara — Lightweight Windows Audio EQ &amp; AI Mic Denoiser" />
+  <meta property="og:description" content="Standalone system equalizer, 5,000+ headphone tuning, real-time AI noise removal &amp; 100 Hz tray flyout. 0% idle GPU, free &amp; open source." />
+  <meta property="og:image" content="https://sukibayashi.github.io/klara/assets/og-cover.png" />
+  <meta property="og:image:secure_url" content="https://sukibayashi.github.io/klara/assets/og-cover.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Klara Windows audio equalizer and AI microphone studio interface" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:locale:alternate" content="zh_CN" />
+  <meta property="og:locale:alternate" content="zh_HK" />
+  <meta property="og:locale:alternate" content="ja_JP" />
+  <meta property="og:locale:alternate" content="ko_KR" />
+
+  <!-- Twitter / X Large Preview Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Klara — Lightweight Windows Audio EQ &amp; AI Mic Denoiser" />
+  <meta name="twitter:description" content="Standalone system equalizer, 5,000+ headphone tuning, real-time AI noise removal &amp; 100 Hz tray flyout. 0% idle GPU, free &amp; open source." />
+  <meta name="twitter:image" content="https://sukibayashi.github.io/klara/assets/og-cover.png" />
+  <meta name="twitter:image:alt" content="Klara Windows audio equalizer and AI microphone studio interface" />
+
+  <!-- Icons & Typography -->
   <link rel="icon" type="image/svg+xml" href="assets/klara-logo.svg" />
   <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="apple-touch-icon" href="assets/favicon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+
+  <!-- Google Rich Results Structured Data (SoftwareApplication + FAQPage) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "Klara",
+        "alternateName": "清澜 Klara",
+        "applicationCategory": "MultimediaApplication",
+        "applicationSubCategory": "Audio Equalizer & AI Microphone Noise Cancellation",
+        "operatingSystem": "Windows 10, Windows 11 (64-bit)",
+        "softwareVersion": "1.4.5",
+        "isAccessibleForFree": true,
+        "license": "https://opensource.org/licenses/MIT",
+        "url": "https://sukibayashi.github.io/klara/",
+        "downloadUrl": "https://github.com/sukibayashi/klara/releases/latest",
+        "codeRepository": "https://github.com/sukibayashi/klara",
+        "image": "https://sukibayashi.github.io/klara/assets/og-cover.png",
+        "screenshot": "https://sukibayashi.github.io/klara/assets/og-cover.png",
+        "description": "Lightweight, free, open-source Windows system audio equalizer and real-time AI microphone noise cancellation studio with 5,000+ headphone tuning, Auto Game EQ, and a 100 Hz tray flyout at 0% idle GPU.",
+        "inLanguage": ["en", "zh-Hans", "zh-Hant", "ja", "ko"],
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "author": {
+          "@type": "Person",
+          "name": "Panpanda318",
+          "url": "https://github.com/sukibayashi"
+        }
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Why does Windows show 'Windows protected your PC' on first launch?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Klara is a free indie open-source project without a commercial code-signing certificate yet. Click 'More info' and then 'Run anyway' to launch safely."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I verify the release binary is clean?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Every official release is built directly from the public GitHub repository via GitHub Actions CI with SHA256SUMS.txt attached. You can also compile from source anytime."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Will Klara drop FPS or trigger anti-cheat in games?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Minimizing or hiding Klara to the system tray releases all graphics memory (0% idle GPU). Klara never injects into game processes or installs keyboard hooks."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does uninstalling Klara leave any Windows audio changes behind?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. Original endpoint audio settings are backed up automatically before installation, and the built-in uninstaller restores 100% stock Windows audio cleanly."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
   <!-- Floating Frosted Glass Navbar -->
@@ -97,8 +213,8 @@
             <button type="button" class="seg-btn" data-preview="dark" data-i18n="themeDark">炭黑暗色</button>
           </div>
           <div class="showcase-stage">
-            <img id="heroImgLight" src="assets/zh-Hans/hero-light.webp" alt="Klara Light UI" class="stage-img visible" />
-            <img id="heroImgDark" src="assets/zh-Hans/hero-dark.webp" alt="Klara Dark UI" class="stage-img" />
+            <img id="heroImgLight" src="assets/zh-Hans/hero-light.webp" alt="Klara Light UI" class="stage-img visible" fetchpriority="high" decoding="async" />
+            <img id="heroImgDark" src="assets/zh-Hans/hero-dark.webp" alt="Klara Dark UI" class="stage-img" loading="lazy" decoding="async" />
           </div>
         </div>
       </div>
@@ -291,7 +407,7 @@
           </ul>
         </div>
         <div class="split-media reveal">
-          <img id="imgFlyout" src="assets/zh-Hans/feature-flyout.webp" alt="Klara 100Hz Tray Quick Flyout" class="framed-shot flyout-shot" />
+          <img id="imgFlyout" src="assets/zh-Hans/feature-flyout.webp" alt="Klara 100Hz Tray Quick Flyout" class="framed-shot flyout-shot" loading="lazy" decoding="async" />
         </div>
       </div>
     </section>
@@ -354,7 +470,7 @@
           <p class="sec-desc" data-i18n="gameDesc">勾选常用游戏一次即可。启动游戏瞬间切入专属游戏 EQ，退出立即还原日常音乐调音。</p>
         </div>
         <div class="game-media reveal">
-          <img id="imgAutoGame" src="assets/zh-Hans/feature-autogame.webp" alt="Klara Auto Game EQ" class="framed-shot game-stage-shot" />
+          <img id="imgAutoGame" src="assets/zh-Hans/feature-autogame.webp" alt="Klara Auto Game EQ" class="framed-shot game-stage-shot" loading="lazy" decoding="async" />
         </div>
         <ul class="clean-list game-list reveal">
           <li><span class="li-check orange-chk"></span><span data-i18n="gameL1">内置 12 款主流 FPS 一键勾选清单，无需翻硬盘找深层文件</span></li>
@@ -375,7 +491,7 @@
 
         <div class="guide-grid">
           <div class="guide-visual reveal">
-            <img id="imgVbCable" src="assets/zh-Hans/guide-vbcable.webp" alt="VB-Audio Virtual Cable Setup Guide" class="framed-shot" />
+            <img id="imgVbCable" src="assets/zh-Hans/guide-vbcable.webp" alt="VB-Audio Virtual Cable Setup Guide" class="framed-shot" loading="lazy" decoding="async" />
           </div>
           <div class="step-stack reveal">
             <div class="step-item">

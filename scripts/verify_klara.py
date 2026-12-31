@@ -438,6 +438,42 @@ def check_versions_docs_and_release():
         fail("docs", "Card 3 EQ chart must compute authentic RBJ biquad curves from real Klara_Normal.txt & Klara_Game_Footstep.txt filters")
     if ":lang(zh-Hans) .hero-title" not in sty_css or "letter-spacing: 0.045em" not in sty_css:
         fail("docs", "CJK .hero-title must use positive letter-spacing (>= 0.04em) and weight 700 instead of cramped negative Latin tracking")
+    # Modern SEO & Open Graph / Twitter Card checks
+    if not os.path.exists(os.path.join(REPO, "docs", "assets", "og-cover.png")):
+        fail("docs", "Missing 1200x630 Open Graph preview image docs/assets/og-cover.png")
+    for seo_tok in [
+        'rel="canonical"',
+        'hreflang="x-default"',
+        'property="og:image"',
+        'og-cover.png',
+        'name="twitter:card" content="summary_large_image"',
+        'application/ld+json',
+        '"SoftwareApplication"',
+        '"FAQPage"',
+    ]:
+        if seo_tok not in idx_html:
+            fail("docs", f"docs/index.html missing modern SEO / Open Graph tag: {seo_tok}")
+    for seo_file in ["robots.txt", "sitemap.xml"]:
+        if not os.path.exists(os.path.join(REPO, "docs", seo_file)):
+            fail("docs", f"Missing required SEO file docs/{seo_file}")
+    # Parse & validate JSON-LD structured data and sitemap.xml structurally
+    m_ld = re.search(r'<script type="application/ld\+json">(.*?)</script>', idx_html, re.S)
+    if m_ld:
+        try:
+            import json as _json
+            _ld = _json.loads(m_ld.group(1))
+            _types = [n.get("@type") for n in _ld.get("@graph", [])]
+            if "SoftwareApplication" not in _types or "FAQPage" not in _types:
+                fail("docs", f"JSON-LD @graph missing SoftwareApplication/FAQPage, got: {_types}")
+        except Exception as _e:
+            fail("docs", f"Invalid JSON-LD syntax in docs/index.html: {_e}")
+    sm_path = os.path.join(REPO, "docs", "sitemap.xml")
+    if os.path.exists(sm_path):
+        try:
+            import xml.etree.ElementTree as _ET
+            _ET.parse(sm_path)
+        except Exception as _e:
+            fail("docs", f"Invalid XML syntax in docs/sitemap.xml: {_e}")
 
     # Verify every CSS custom property var(--xxx) used in docs/index.html or docs/style.css is actually defined in style.css
     defined_vars = set(re.findall(r"(--[a-zA-Z0-9_-]+)\s*:", sty_css))
