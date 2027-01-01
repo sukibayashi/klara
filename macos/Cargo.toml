@@ -1,0 +1,16 @@
+[package]
+name = "klara-df"
+version = "1.4.5"
+edition = "2021"
+publish = false
+
+[lib]
+path = "deepfilter.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+# Upstream fix for flushing the last frames of speech across digital silence.
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet.git", rev = "07d241c3f472195a574b37f98268e283e4575060", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
+# Match libDF's ndarray 0.15 ABI and its tested Tract version.
+tract-core = "=0.21.4"
