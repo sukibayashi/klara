@@ -1,7 +1,5 @@
 #include "klara_apo_dsp.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -359,6 +357,7 @@ bool KlaraEqDsp::loadFromText(const std::string& text) {
     return true;
 }
 
+#ifdef _WIN32
 bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
     if (!filePath || filePath[0] == L'\0') return false;
 
@@ -390,6 +389,7 @@ bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
     }
     return loadFromText(buf);
 }
+#endif
 
 void KlaraEqDsp::processBankFrame(const BiquadBank& bank,
                                   BiquadState (&states)[kMaxChannels][kMaxFilters],

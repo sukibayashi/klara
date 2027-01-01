@@ -19,6 +19,11 @@ if (MSVC)
     target_compile_options(rnnoise PRIVATE /O2 /W0)
 endif()
 
+if(APPLE)
+    add_subdirectory(macos)
+    return()
+endif()
+
 # Lightweight Dear ImGui + Win32/DX11 backend
 add_library(imgui STATIC
     third_party/imgui/imgui.cpp
