@@ -290,7 +290,7 @@ final class KlaraStore {
     func pushMicConfig() {
         let cfg = KlaraDspConfigC(
             aiDenoiseEnabled: aiDenoiseEnabled,
-            aiEngine: aiEngine,
+            aiEngine: Int32(aiEngine),
             aiDenoiseStrength: Float(aiStrength),
             vadGateThreshold: Float(keyGate),
             dereverbAmount: Float(dereverbAmount),
@@ -302,7 +302,7 @@ final class KlaraStore {
             warmthAmount: Float(warmthAmount),
             deEsserAmount: Float(deEsserAmount),
             compAmount: Float(compAmount),
-            funVoiceMode: funVoiceMode,
+            funVoiceMode: Int32(funVoiceMode),
             funVoiceAmount: Float(funVoiceAmount),
             screamThreshDb: -16.0
         )
