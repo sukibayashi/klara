@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-macos-arm64:
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - name: Checkout Klara
         uses: actions/checkout@v4
