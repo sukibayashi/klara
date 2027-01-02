@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import AppKit
+import CoreAudio
 import UniformTypeIdentifiers
 
 struct KlaraEqBand: Identifiable, Hashable {

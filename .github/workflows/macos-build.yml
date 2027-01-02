@@ -34,7 +34,7 @@ jobs:
 
       - name: Restore cached DeepFilterNet3 arm64 dylib
         id: cache-df3
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: macos/prebuilt/libdeep_filter_ladspa.dylib
           key: df3-ladspa-v0.5.6-macos-arm64-v1
@@ -58,6 +58,13 @@ jobs:
           cargo +1.79.0 build --release --manifest-path ladspa/Cargo.toml
           cp target/release/libdeep_filter_ladspa.dylib "$GITHUB_WORKSPACE/macos/prebuilt/libdeep_filter_ladspa.dylib"
           ls -lh "$GITHUB_WORKSPACE/macos/prebuilt/libdeep_filter_ladspa.dylib"
+
+      - name: Save DeepFilterNet3 arm64 dylib to cache
+        if: steps.cache-df3.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: macos/prebuilt/libdeep_filter_ladspa.dylib
+          key: df3-ladspa-v0.5.6-macos-arm64-v1
 
       - name: Build Klara.app & run klara_selftest
         run: |
