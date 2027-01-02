@@ -63,7 +63,10 @@ public:
     void configureFormat(double sampleRate, int channels);
 
     // Called from background file watcher or LockForProcess (non-RT)
+#ifdef _WIN32
     bool loadFromFile(const wchar_t* filePath);
+#endif
+    bool loadFromUtf8File(const std::string& utf8Path);
     bool loadFromText(const std::string& text);
 
     // Called from APOProcess (REAL-TIME SAFE: zero locks, zero heap allocs, zero syscalls)

@@ -1,8 +1,12 @@
 # Build artifacts
 build/
 dist/
+macos/build/
+macos/dist/
+macos/prebuilt/
 *.exe
 *.dll
+*.dylib
 *.obj
 *.pdb
 *.ilk

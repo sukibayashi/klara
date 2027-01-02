@@ -1,9 +1,12 @@
 #pragma once
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 namespace klara_apo {
 
+#ifdef _WIN32
 // Post-Mix / EFX EQ Processing APO CLSID
 // {A7C4E912-3D6B-4F81-9E2A-7B15D8C34E01}
 inline constexpr CLSID CLSID_KlaraAPO = {
@@ -43,6 +46,7 @@ inline constexpr const wchar_t* kModeDefaultGuid = L"{C18E2F7E-933D-4965-B7D1-1E
 // Known third-party APO CLSIDs for safe coexistence detection
 inline constexpr const wchar_t* kEapoPreMixClsid  = L"{EACD2258-FCAC-4FF4-B36D-419E924A6D79}";
 inline constexpr const wchar_t* kEapoPostMixClsid = L"{EC1CC9CE-FAED-4822-828A-82A81A6F018F}";
+#endif
 
 inline constexpr int kMaxFilters = 32;
 inline constexpr int kMaxChannels = 16;

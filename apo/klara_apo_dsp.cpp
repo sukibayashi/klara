@@ -1,6 +1,8 @@
 #include "klara_apo_dsp.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -359,6 +361,7 @@ bool KlaraEqDsp::loadFromText(const std::string& text) {
     return true;
 }
 
+#ifdef _WIN32
 bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
     if (!filePath || filePath[0] == L'\0') return false;
 
@@ -388,6 +391,18 @@ bool KlaraEqDsp::loadFromFile(const wchar_t* filePath) {
     if (buf.empty() || buf.back() != '\n') {
         return false;
     }
+    return loadFromText(buf);
+}
+#endif
+
+bool KlaraEqDsp::loadFromUtf8File(const std::string& utf8Path) {
+    if (utf8Path.empty()) return false;
+    std::ifstream in(utf8Path, std::ios::binary);
+    if (!in.is_open()) return false;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    std::string buf = ss.str();
+    if (buf.empty()) return false;
     return loadFromText(buf);
 }
 

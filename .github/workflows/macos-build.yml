@@ -1,0 +1,75 @@
+name: macOS Build (Preview)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feat/macos
+    paths:
+      - "macos/**"
+      - "apo/**"
+      - "src/dsp_engine.*"
+      - "src/i18n.cpp"
+      - "eq_profiles/**"
+      - ".github/workflows/macos-build.yml"
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos-arm64:
+    runs-on: macos-15
+    steps:
+      - name: Checkout Klara
+        uses: actions/checkout@v4
+
+      - name: Check toolchain versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          swiftc --version
+          cmake --version
+          python3 --version
+
+      - name: Restore cached DeepFilterNet3 arm64 dylib
+        id: cache-df3
+        uses: actions/cache@v4
+        with:
+          path: macos/prebuilt/libdeep_filter_ladspa.dylib
+          key: df3-ladspa-v0.5.6-macos-arm64-v1
+
+      - name: Build DeepFilterNet3 LADSPA dylib (arm64)
+        if: steps.cache-df3.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          if ! command -v cargo >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.79.0
+            export PATH="$HOME/.cargo/bin:$PATH"
+          else
+            rustup toolchain install 1.79.0
+            rustup override set 1.79.0 || true
+          fi
+          mkdir -p macos/prebuilt
+          rm -rf /tmp/DeepFilterNet
+          git clone --depth 1 --branch v0.5.6 https://github.com/Rikorose/DeepFilterNet.git /tmp/DeepFilterNet
+          cd /tmp/DeepFilterNet
+          cargo +1.79.0 build --release --manifest-path ladspa/Cargo.toml
+          cp target/release/libdeep_filter_ladspa.dylib "$GITHUB_WORKSPACE/macos/prebuilt/libdeep_filter_ladspa.dylib"
+          ls -lh "$GITHUB_WORKSPACE/macos/prebuilt/libdeep_filter_ladspa.dylib"
+
+      - name: Build Klara.app & run klara_selftest
+        run: |
+          if [ -f "macos/prebuilt/libdeep_filter_ladspa.dylib" ]; then
+            export DF_DYLIB="$GITHUB_WORKSPACE/macos/prebuilt/libdeep_filter_ladspa.dylib"
+          fi
+          bash macos/scripts/build_macos.sh
+
+      - name: Upload Klara-macOS-arm64.zip Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Klara-macOS-arm64
+          path: macos/dist/Klara-macOS-arm64.zip
+          if-no-files-found: error
+          retention-days: 30
