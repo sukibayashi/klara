@@ -529,6 +529,13 @@ def check_versions_docs_and_release():
         fail("release", "installer/klara.iss must install to {localappdata}\\Programs\\Klara and delegate uninstall to Uninstall.exe")
     if "external '" in iss_txt or 'external "' in iss_txt:
         fail("release", "installer/klara.iss must use Inno Setup built-in FindWindowByClassName/PostMessage (no raw external Win32 FFI that can corrupt stdcall stack)")
+    if "SetupLogging=yes" not in iss_txt:
+        fail("release", "installer/klara.iss must enable SetupLogging=yes so install failures automatically produce a diagnostic log")
+    if "[InstallDelete]" in iss_txt:
+        fail("release", "installer/klara.iss must NOT use [InstallDelete] (never wipe user eq_profiles, voice_profiles, or settings on upgrade!)")
+    for forbidden_user_data in ["voice_profiles", "settings.ini"]:
+        if forbidden_user_data in rel_yml:
+            fail("release", f"release.yml must NEVER package or overwrite user data '{forbidden_user_data}'")
     if "/VERYSILENT" not in rel_yml:
         fail("release", "release.yml must run a real /VERYSILENT installer smoke test before publishing Setup.exe")
     gi_txt = read_utf8(os.path.join(REPO, ".gitignore"))
@@ -537,8 +544,79 @@ def check_versions_docs_and_release():
             fail("release", f"Official EQ preset missing negation rule '!eq_profiles/{p}' in .gitignore")
         if not os.path.exists(os.path.join(REPO, "eq_profiles", p)):
             fail("release", f"Official EQ preset missing on disk: eq_profiles/{p}")
-        if p not in iss_txt:
-            fail("release", f"Official EQ preset missing from installer/klara.iss: {p}")
+        if f"{p}\"; DestDir: \"{{app}}\\eq_profiles\"; Flags: ignoreversion onlyifdoesntexist" not in iss_txt:
+            fail("release", f"Official EQ preset must use 'onlyifdoesntexist' in installer/klara.iss so user edits are never overwritten: {p}")
+
+    # 4b. APO installer err=5 resilience & taskbar dark-icon sync checks
+    apo_inst = read_utf8(os.path.join(REPO, "src", "klara_apo_installer.cpp"))
+    for tok in ["REG_OPTION_BACKUP_RESTORE", "SET_ACCESS", "openFxPropertiesForEdit", "rotateAndSaveInstallLog"]:
+        if tok not in apo_inst:
+            fail("behavior", f"src/klara_apo_installer.cpp missing err=5 / diagnostic guard: {tok}")
+    tray_txt2 = read_utf8(os.path.join(REPO, "src", "tray_app.cpp"))
+    if "GCLP_HICON" not in tray_txt2 or "DWMWA_USE_IMMERSIVE_DARK_MODE" not in tray_txt2:
+        fail("behavior", "src/tray_app.cpp addOrUpdateTrayIcon must update GCLP_HICON and DWMWA_USE_IMMERSIVE_DARK_MODE for Win11 Taskbar dark-mode sync")
+    if "drawMicAuditionModal" in tray_txt2:
+        fail("behavior", "A/B audition & ambient noise controls must live inline inside 1st-level AI Denoise pane (no 2nd-level drawMicAuditionModal)")
+    # /correct guards: (1) forbid msjh.ttc-missing ▶/■ glyphs in UI strings, (2) 1st-level inline AI Denoise audition strip
+    # with static ### IDs on ticking timer buttons, native ##AudAbSeg segmented switch, releaseTempMonitorIfNeeded, and onboarding VB-Cable link
+    i18n_txt2 = read_utf8(os.path.join(REPO, "src", "i18n.cpp"))
+    for bad_glyph in ["▶", "■"]:
+        if bad_glyph in tray_txt2 or bad_glyph in i18n_txt2:
+            fail("glyphs", f"Forbidden font-unsafe symbol '{bad_glyph}' found in tray_app.cpp or i18n.cpp (renders as '?' in msjh.ttc zh-Hant!)")
+    for tok in ["###AudRecBtn", "###AudPlayBtn", "###AudNoiseBtn", "##AudAbSeg", "releaseTempMonitorIfNeeded", "missingVirtualCable"]:
+        if tok not in tray_txt2:
+            fail("behavior", f"Missing required 1st-level inline audition / onboarding guard token in src/tray_app.cpp: {tok}")
+    # /correct guards: (1) Per-device EQ isolation & USB replug resilience (no GS5->Focusrite leak!),
+    # (2) Zero-rewind delay-aligned 6ms crossfade A/B audition, (3) Klara Adaptive Hybrid engine
+    app_cfg_cpp = read_utf8(os.path.join(REPO, "src", "app_config.cpp"))
+    wasapi_cpp  = read_utf8(os.path.join(REPO, "src", "wasapi_router.cpp"))
+    dsp_h       = read_utf8(os.path.join(REPO, "src", "dsp_engine.h"))
+    for tok in ["dev_eq_name", "deviceEqNameBindings", "std::clamp(std::stoi(val), 0, 2)"]:
+        if tok not in app_cfg_cpp:
+            fail("behavior", f"src/app_config.cpp missing per-device friendly-name fallback / KlaraHybrid load guard: {tok}")
+    for tok in ["deviceEqNameBindings", "!config_.deviceEqBindings.empty()", "liveDefId == targetOutputFullId_", "if (shotExportMode_) return;", "draftGuid != ConfigStore::toLower(activeOutputGuid_)"]:
+        if tok not in tray_txt2:
+            fail("behavior", f"src/tray_app.cpp missing per-device EQ cross-contamination guard: {tok}")
+    # Verify 1st-level inline audition block NEVER silently mutates user's saved AI Denoise config
+    m_aud = re.search(r"// 4b\. 1st-Level Inline A/B Audition(.*?)// 5\. Studio Voice FX", tray_txt2, re.S)
+    if not m_aud:
+        fail("behavior", "Could not locate 1st-level inline audition block (4b -> 5) in src/tray_app.cpp")
+    else:
+        aud_blk = m_aud.group(1)
+        for bad_mut in ["config_.aiDenoiseStrength =", "config_.aiEngine =", "saveConfig("]:
+            if bad_mut in aud_blk:
+                fail("behavior", f"Inline audition block must NEVER silently mutate user config ({bad_mut} found in 4b block)")
+    for tok in ["auditionDryDelayBuf_", "auditionBypassMix_", "getAuditionLatencySamples", "timeBeginPeriod(1)", "timeEndPeriod(1)"]:
+        if tok not in wasapi_cpp:
+            fail("behavior", f"src/wasapi_router.cpp missing delay-aligned A/B audition or 1ms DF3 timer guard: {tok}")
+    df_cpp = read_utf8(os.path.join(REPO, "src", "deepfilter_loader.cpp"))
+    for tok in ["targetAtten", "targetPf", ">= 1.5f", ">= 0.004f"]:
+        if tok not in df_cpp:
+            fail("behavior", f"src/deepfilter_loader.cpp missing DF3 control-port debounce guard (prevents Rust worker RTF>1.0 panic 0xc0000409): {tok}")
+    for tok in ["KlaraHybrid", "getAuditionLatencySamples", "kHybridLatencySamples", "hybridUseRnn_"]:
+        if tok not in dsp_h:
+            fail("behavior", f"src/dsp_engine.h missing Klara pure single-engine Hybrid / 960-sample latency guard: {tok}")
+    # /correct guards: (1) Zero 'isEnglish ?' 2-language leaks in backend C++ files, (2) Zero legacy '监听测试' / 'Monitor (Instant Test)' wording,
+    # (3) VB-Cable instructions must include Reboot step, (4) Batch APO install 'all' & virtual cable filtering in APO modal
+    for rel_src in ["src/wasapi_router.cpp", "src/klara_apo_installer.cpp", "src/eq_engine.cpp", "src/tray_app.cpp"]:
+        s_txt = read_utf8(os.path.join(REPO, rel_src))
+        if "isEnglish ?" in s_txt or "isEnglish?" in s_txt:
+            fail("i18n", f"Forbidden 2-language branch 'isEnglish ?' found in {rel_src} (leaks zh-Hans in zh-Hant/ja/ko — must use AppLang + trW!)")
+        for legacy_term in ["监听测试", "監聽測試", "Monitor (Instant Test)"]:
+            if legacy_term in s_txt:
+                fail("i18n", f"Legacy inconsistent terminology '{legacy_term}' found in {rel_src} (must unify to Sidetone / 监听耳返 toggle across all 5 languages)")
+    if "重启电脑" not in tray_txt2 or "Reboot your PC" not in tray_txt2:
+        fail("behavior", "VB-Cable setup instructions in src/tray_app.cpp must include the required Reboot step")
+    if "uninstalledPhysCount" not in tray_txt2 or 'runApoAction(true, L"all")' not in tray_txt2:
+        fail("behavior", "drawApoEngineModal must hide virtual cables and offer 1-click Install All Devices (all)")
+    if "--install-engine all" not in iss_txt:
+        fail("release", "installer/klara.iss must offer optional 1-click '--install-engine all' on post-install finish page")
+    # /correct guard: Native Shared-Mode WASAPI cue player (forbid legacy PlaySoundW which swallows 28ms volume droplets & chops mic chime tails on USB DACs!)
+    if "PlaySoundW(" in tray_txt2:
+        fail("behavior", "src/tray_app.cpp must NOT use legacy WinMM PlaySoundW (swallows 28ms droplets & truncates mic chimes on USB DACs); use native WASAPI IAudioClient cue worker")
+    for tok in ["IAudioRenderClient", "volPopSeq_", "leadSilence"]:
+        if tok not in tray_txt2:
+            fail("behavior", f"src/tray_app.cpp missing native WASAPI audio cue player guard: {tok}")
     if not any(e.startswith("[FAIL][release]") for e in ERRORS):
         ok("release", "release.yml (Setup+Portable+DeepFilter+5-lang notes), installer/klara.iss & .gitignore verified for all 6 presets")
 

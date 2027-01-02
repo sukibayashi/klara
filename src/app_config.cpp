@@ -98,6 +98,7 @@ bool ConfigStore::load(AppConfig& cfg) {
     cfg.eqProfileOrder.clear();
     cfg.voiceProfileOrder.clear();
     cfg.deviceEqBindings.clear();
+    cfg.deviceEqNameBindings.clear();
     cfg.hotkeys.fill(HotkeyBinding{});
     std::string line;
     while (std::getline(in, line)) {
@@ -135,6 +136,19 @@ bool ConfigStore::load(AppConfig& cfg) {
                     }
                 }
             }
+            else if (key == "dev_eq_name") {
+                // Format: <friendly_name_lower>|<normal.txt>|<game.txt>
+                size_t p1 = val.find('|');
+                size_t p2 = (p1 != std::string::npos) ? val.find('|', p1 + 1) : std::string::npos;
+                if (p1 != std::string::npos && p2 != std::string::npos) {
+                    std::wstring nm = toLower(utf8ToWide(val.substr(0, p1)));
+                    std::wstring nEq = utf8ToWide(val.substr(p1 + 1, p2 - p1 - 1));
+                    std::wstring gEq = utf8ToWide(val.substr(p2 + 1));
+                    if (!nm.empty() && !nEq.empty() && !gEq.empty()) {
+                        cfg.deviceEqNameBindings[nm] = DeviceEqBinding{nEq, gEq};
+                    }
+                }
+            }
             else if (key == "eq_mode_v2") cfg.eqMode = static_cast<EqSwitchMode>(std::clamp(std::stoi(val), 0, 3));
             else if (key == "game") {
                 std::wstring g = toLower(utf8ToWide(val));
@@ -160,7 +174,7 @@ bool ConfigStore::load(AppConfig& cfg) {
             else if (key == "monitor_id") cfg.monitorDeviceId = utf8ToWide(val);
             else if (key == "input_ch_mode") cfg.inputChannelMode = static_cast<InputChannelMode>(std::clamp(std::stoi(val), 0, 2));
             else if (key == "ai_denoise_enabled") cfg.aiDenoiseEnabled = (val == "1");
-            else if (key == "ai_engine") cfg.aiEngine = static_cast<AiDenoiseEngine>(std::clamp(std::stoi(val), 0, 1));
+            else if (key == "ai_engine") cfg.aiEngine = static_cast<AiDenoiseEngine>(std::clamp(std::stoi(val), 0, 2));
             else if (key == "game_lightweight_mic") cfg.gameLightweightMic = (val != "0");
             else if (key == "ai_denoise_strength") cfg.aiDenoiseStrength = std::clamp(std::stof(val), 0.0f, 1.0f);
             else if (key == "vad_gate_thresh") cfg.vadGateThreshold = std::clamp(std::stof(val), 0.0f, 0.95f);
@@ -233,6 +247,10 @@ bool ConfigStore::load(AppConfig& cfg) {
         migrateEqName(kv.second.normalEq);
         migrateEqName(kv.second.gameEq);
     }
+    for (auto& kv : cfg.deviceEqNameBindings) {
+        migrateEqName(kv.second.normalEq);
+        migrateEqName(kv.second.gameEq);
+    }
     if (!hasLanguageKey) {
         cfg.language = detectSystemDefaultLanguage();
     }
@@ -258,6 +276,10 @@ bool ConfigStore::save(const AppConfig& cfg) {
     }
     for (const auto& kv : cfg.deviceEqBindings) {
         out << "dev_eq=" << wideToUtf8(kv.first) << "|" << wideToUtf8(kv.second.normalEq)
+            << "|" << wideToUtf8(kv.second.gameEq) << "\n";
+    }
+    for (const auto& kv : cfg.deviceEqNameBindings) {
+        out << "dev_eq_name=" << wideToUtf8(kv.first) << "|" << wideToUtf8(kv.second.normalEq)
             << "|" << wideToUtf8(kv.second.gameEq) << "\n";
     }
     out << "eq_mode_v2=" << static_cast<int>(cfg.eqMode) << "\n";

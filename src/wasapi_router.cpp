@@ -1,10 +1,12 @@
 #include "wasapi_router.h"
+#include "i18n.h"
 
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <functiondiscoverykeys_devpkey.h>
 #include <avrt.h>
+#include <timeapi.h>
 #include <ksmedia.h>
 
 #include <algorithm>
@@ -129,21 +131,19 @@ bool WasapiRouter::start(const std::wstring& captureDeviceId,
                          bool monitorEnabled,
                          const std::wstring& monitorDeviceId,
                          InputChannelMode channelMode,
-                         bool isEnglish,
+                         AppLang lang,
                          std::wstring& outError,
                          bool captureOnly) {
     stop();
 
     if (captureDeviceId.empty()) {
-        outError = isEnglish
-            ? L"Please select a microphone input device first."
-            : L"请先选择输入麦克风设备。";
+        outError = trW(lang, "请先选择输入麦克风设备。", "Please select a microphone input device first.");
         return false;
     }
     if (!captureOnly && renderDeviceId.empty() && !monitorEnabled) {
-        outError = isEnglish
-            ? L"No virtual sound card selected.\n\n- To test your voice in headphones, check 'Monitor (Instant Test)'.\n- To feed games / voice / recording apps, enable 'CABLE Input' in Windows Sound Settings and select it under Virtual Out."
-            : L"当前未选择虚拟声卡输出，且未开启监听测试。\n\n• 想在耳机里试听效果：请直接勾选「监听测试 (勾选即试听)」。\n• 想给游戏 / 语音 / 录屏软件使用：请点击「声音面板」启用 CABLE Input，再选为虚拟输出。";
+        outError = trW(lang,
+            "当前未选择虚拟声卡输出，且未开启「监听耳返」。\n\n• 想在耳机里试听效果：请直接打开「监听耳返」开关。\n• 想给游戏 / 语音 / 录屏软件使用：请点击「声音面板」启用 CABLE Input，再选为虚拟输出。",
+            "No virtual sound card selected and 'Sidetone' is off.\n\n- To hear your voice in headphones, turn on the 'Sidetone' toggle.\n- To feed games / voice / recording apps, click 'Sound' to enable 'CABLE Input' and select it under Virtual.");
         return false;
     }
 
@@ -175,6 +175,7 @@ bool WasapiRouter::start(const std::wstring& captureDeviceId,
 }
 
 void WasapiRouter::stop() {
+    auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
     {
         std::lock_guard<std::mutex> lock(monitorMutex_);
         stopMonitorThreadLocked();
@@ -190,6 +191,94 @@ void WasapiRouter::stop() {
     primaryActive_.store(false, std::memory_order_release);
     running_.store(false, std::memory_order_release);
     currentPrimaryRenderId_.clear();
+}
+
+void WasapiRouter::startAuditionRecord(int maxSeconds) {
+    int sec = (maxSeconds < 2) ? 2 : ((maxSeconds > 15) ? 15 : maxSeconds);
+    std::lock_guard<std::mutex> lk(auditionMutex_);
+    auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+    auditionMaxSamples_.store(static_cast<size_t>(sec) * 48000u, std::memory_order_relaxed);
+    auditionPcm_.clear();
+    auditionPcm_.reserve(static_cast<size_t>(sec) * 48000u);
+    auditionClipSamples_.store(0, std::memory_order_release);
+    auditionCursor_.store(0, std::memory_order_relaxed);
+    auditionMode_.store(static_cast<int>(AuditionMode::RecordingVoice), std::memory_order_release);
+}
+
+void WasapiRouter::stopAuditionRecord() {
+    if (auditionMode() == AuditionMode::RecordingVoice) {
+        auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+    }
+}
+
+void WasapiRouter::startAuditionPlayback(bool bypassDsp) {
+    if (!hasAuditionClip()) return;
+    auditionBypass_.store(bypassDsp, std::memory_order_relaxed);
+    auditionCursor_.store(0, std::memory_order_relaxed);
+    auditionResetDelay_.store(true, std::memory_order_release);
+    monitorRing_.clear();
+    auditionMode_.store(static_cast<int>(AuditionMode::PlayingLoop), std::memory_order_release);
+}
+
+void WasapiRouter::setAuditionBypass(bool bypassDsp) {
+    auditionBypass_.store(bypassDsp, std::memory_order_relaxed);
+}
+
+void WasapiRouter::stopAuditionPlayback() {
+    if (auditionMode() == AuditionMode::PlayingLoop) {
+        auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+        monitorRing_.clear();
+    }
+}
+
+void WasapiRouter::clearAuditionClip() {
+    std::lock_guard<std::mutex> lk(auditionMutex_);
+    auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+    auditionPcm_.clear();
+    auditionPcm_.shrink_to_fit();
+    auditionClipSamples_.store(0, std::memory_order_release);
+    auditionCursor_.store(0, std::memory_order_relaxed);
+}
+
+void WasapiRouter::startNoiseSampleRecord(int seconds) {
+    int sec = (seconds < 2) ? 2 : ((seconds > 8) ? 8 : seconds);
+    std::lock_guard<std::mutex> lk(auditionMutex_);
+    auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+    noiseSampleReady_.store(false, std::memory_order_release);
+    noiseTargetSamples_.store(static_cast<size_t>(sec) * 48000u, std::memory_order_relaxed);
+    noiseRecordedSamples_.store(0, std::memory_order_relaxed);
+    noisePcm_.clear();
+    noisePcm_.reserve(static_cast<size_t>(sec) * 48000u);
+    auditionMode_.store(static_cast<int>(AuditionMode::RecordingNoise), std::memory_order_release);
+}
+
+void WasapiRouter::cancelNoiseSampleRecord() {
+    if (auditionMode() == AuditionMode::RecordingNoise) {
+        auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+    }
+}
+
+float WasapiRouter::noiseSampleProgress01() const {
+    size_t target = noiseTargetSamples_.load(std::memory_order_relaxed);
+    if (target == 0) return 0.0f;
+    size_t rec = noiseRecordedSamples_.load(std::memory_order_relaxed);
+    float p = static_cast<float>(rec) / static_cast<float>(target);
+    return (p < 0.0f) ? 0.0f : ((p > 1.0f) ? 1.0f : p);
+}
+
+bool WasapiRouter::consumeNoiseSampleReady(NoiseProfileInfo& outInfo) {
+    if (!noiseSampleReady_.exchange(false, std::memory_order_acq_rel)) {
+        return false;
+    }
+    std::vector<float> snapshot;
+    {
+        std::lock_guard<std::mutex> lk(auditionMutex_);
+        snapshot = std::move(noisePcm_);
+        noisePcm_.clear();
+        noisePcm_.shrink_to_fit();
+    }
+    outInfo = dsp_.learnNoiseProfileFromPcm(snapshot);
+    return outInfo.hasProfile;
 }
 
 void WasapiRouter::updateMonitor(bool enable, const std::wstring& monitorDeviceId) {
@@ -224,6 +313,11 @@ void WasapiRouter::stopMonitorThreadLocked() {
 
 void WasapiRouter::captureThreadFunc(std::wstring deviceId) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
+    // 1ms Windows timer resolution while mic engine is active:
+    // Prevents upstream deep_filter_ladspa.dll's 1ms worker wait from rounding up to 15.6ms (RTF 1.56 -> Rust panic 0xc0000409!).
+    // Released cleanly via timeEndPeriod(1) on thread exit so idle power-saving is untouched!
+    const bool timerBoosted = (timeBeginPeriod(1) == TIMERR_NOERROR);
 
     DWORD taskIndex = 0;
     HANDLE mmcss = AvSetMmThreadCharacteristicsW(L"Pro Audio", &taskIndex);
@@ -334,14 +428,107 @@ void WasapiRouter::captureThreadFunc(std::wstring deviceId) {
 
                     captureClient->ReleaseBuffer(framesAvailable);
 
-                    // Process mono input -> true stereo studio output (AI Denoise + Voice Color + Comp + Stereo Reverb)
-                    dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
+                    const auto aMode = static_cast<AuditionMode>(auditionMode_.load(std::memory_order_acquire));
+                    if (aMode == AuditionMode::RecordingVoice) {
+                        std::unique_lock<std::mutex> lk(auditionMutex_, std::try_to_lock);
+                        if (lk.owns_lock()) {
+                            size_t cap = auditionMaxSamples_.load(std::memory_order_relaxed);
+                            size_t remain = (auditionPcm_.size() < cap) ? (cap - auditionPcm_.size()) : 0;
+                            size_t toTake = (framesAvailable < remain) ? static_cast<size_t>(framesAvailable) : remain;
+                            if (toTake > 0) {
+                                auditionPcm_.insert(auditionPcm_.end(), monoIn.begin(), monoIn.begin() + toTake);
+                                auditionClipSamples_.store(auditionPcm_.size(), std::memory_order_release);
+                                auditionCursor_.store(auditionPcm_.size(), std::memory_order_relaxed);
+                            }
+                            if (auditionPcm_.size() >= cap) {
+                                auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+                            }
+                        }
+                        // Still run normal DSP for live meter & virtual mic if active
+                        dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
+                        if (primaryActive_.load(std::memory_order_relaxed)) {
+                            primaryRing_.push(stereoOut.data(), framesAvailable);
+                        }
+                    } else if (aMode == AuditionMode::RecordingNoise) {
+                        std::unique_lock<std::mutex> lk(auditionMutex_, std::try_to_lock);
+                        if (lk.owns_lock()) {
+                            size_t target = noiseTargetSamples_.load(std::memory_order_relaxed);
+                            size_t remain = (noisePcm_.size() < target) ? (target - noisePcm_.size()) : 0;
+                            size_t toTake = (framesAvailable < remain) ? static_cast<size_t>(framesAvailable) : remain;
+                            if (toTake > 0) {
+                                noisePcm_.insert(noisePcm_.end(), monoIn.begin(), monoIn.begin() + toTake);
+                                noiseRecordedSamples_.store(noisePcm_.size(), std::memory_order_relaxed);
+                            }
+                            if (noisePcm_.size() >= target) {
+                                auditionMode_.store(static_cast<int>(AuditionMode::Idle), std::memory_order_release);
+                                noiseSampleReady_.store(true, std::memory_order_release);
+                            }
+                        }
+                        dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
+                        if (primaryActive_.load(std::memory_order_relaxed)) {
+                            primaryRing_.push(stereoOut.data(), framesAvailable);
+                        }
+                    } else if (aMode == AuditionMode::PlayingLoop) {
+                        // Feed recorded clip through A (Raw) or B (Live Klara DSP) to monitor speakers ONLY (zero leak to Discord/virtual mic!)
+                        bool filled = false;
+                        {
+                            std::unique_lock<std::mutex> lk(auditionMutex_, std::try_to_lock);
+                            if (lk.owns_lock() && !auditionPcm_.empty()) {
+                                size_t n = auditionPcm_.size();
+                                size_t cur = auditionCursor_.load(std::memory_order_relaxed) % n;
+                                for (UINT32 i = 0; i < framesAvailable; ++i) {
+                                    monoIn[i] = auditionPcm_[cur];
+                                    if (++cur >= n) cur = 0;
+                                }
+                                auditionCursor_.store(cur, std::memory_order_relaxed);
+                                filled = true;
+                            }
+                        }
+                        if (filled) {
+                            // Always hot-run DSP during loop playback so internal STFT/DF3/reverb buffers NEVER freeze
+                            // (eliminates stale rewind/repeated-syllable glitches when toggling Raw <-> Denoised!)
+                            const bool wantBypass = auditionBypass_.load(std::memory_order_relaxed);
+                            if (auditionResetDelay_.exchange(false, std::memory_order_acquire)) {
+                                auditionDryDelayBuf_.fill(0.0f);
+                                auditionDryDelayPos_ = 0;
+                                auditionBypassMix_ = wantBypass ? 1.0f : 0.0f;
+                            }
+                            dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
 
-                    if (primaryActive_.load(std::memory_order_relaxed)) {
-                        primaryRing_.push(stereoOut.data(), framesAvailable);
-                    }
-                    if (monitorActive_.load(std::memory_order_relaxed)) {
-                        monitorRing_.push(stereoOut.data(), framesAvailable);
+                            // Sample-accurate delay-aligned dry tap + 6ms (288-sample) click-free A/B crossfade
+                            const size_t delayTap = static_cast<size_t>(std::clamp(dsp_.getAuditionLatencySamples(), 0, 4095));
+                            const float targetMix = wantBypass ? 1.0f : 0.0f;
+                            constexpr float kXfadeStep = 1.0f / 288.0f; // 6.0 ms @ 48 kHz
+                            for (UINT32 i = 0; i < framesAvailable; ++i) {
+                                auditionDryDelayBuf_[auditionDryDelayPos_] = monoIn[i];
+                                const float dryAligned = auditionDryDelayBuf_[(auditionDryDelayPos_ - delayTap) & 4095u];
+                                auditionDryDelayPos_ = (auditionDryDelayPos_ + 1u) & 4095u;
+
+                                if (auditionBypassMix_ < targetMix) {
+                                    auditionBypassMix_ = std::min(targetMix, auditionBypassMix_ + kXfadeStep);
+                                } else if (auditionBypassMix_ > targetMix) {
+                                    auditionBypassMix_ = std::max(targetMix, auditionBypassMix_ - kXfadeStep);
+                                }
+                                const float m = auditionBypassMix_;
+                                if (m > 0.0001f) {
+                                    stereoOut[i * 2]     = stereoOut[i * 2]     * (1.0f - m) + dryAligned * m;
+                                    stereoOut[i * 2 + 1] = stereoOut[i * 2 + 1] * (1.0f - m) + dryAligned * m;
+                                }
+                            }
+                            if (monitorActive_.load(std::memory_order_relaxed)) {
+                                monitorRing_.push(stereoOut.data(), framesAvailable);
+                            }
+                        }
+                    } else {
+                        // Normal live studio path: mono input -> true stereo studio output
+                        dsp_.processBlock(monoIn.data(), stereoOut.data(), static_cast<int>(framesAvailable));
+
+                        if (primaryActive_.load(std::memory_order_relaxed)) {
+                            primaryRing_.push(stereoOut.data(), framesAvailable);
+                        }
+                        if (monitorActive_.load(std::memory_order_relaxed)) {
+                            monitorRing_.push(stereoOut.data(), framesAvailable);
+                        }
                     }
                     pktHr = captureClient->GetNextPacketSize(&packetLength);
                     if (FAILED(pktHr)) {
@@ -366,6 +553,7 @@ void WasapiRouter::captureThreadFunc(std::wstring deviceId) {
     if (eventHandle) CloseHandle(eventHandle);
     safeRelease(enumerator);
     if (mmcss) AvRevertMmThreadCharacteristics(mmcss);
+    if (timerBoosted) timeEndPeriod(1);
     CoUninitialize();
 }
 

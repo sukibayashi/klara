@@ -1,6 +1,6 @@
 ; Klara Windows Installer Script (Inno Setup 6+)
 #ifndef AppVersion
-  #define AppVersion "1.4.5"
+  #define AppVersion "1.4.6"
 #endif
 
 [Setup]
@@ -29,6 +29,7 @@ WizardStyle=modern
 CloseApplications=force
 RestartApplications=no
 ShowLanguageDialog=auto
+SetupLogging=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -56,6 +57,12 @@ chinesetraditional.LaunchAtStartup=開機時靜默啟動至系統匣
 japanese.LaunchAtStartup=Windows 起動時にトレイへ最小化起動する
 korean.LaunchAtStartup=Windows 시작 시 트레이로 자동 실행
 
+english.InstallEngineAfter=Install Klara Audio Engine for all speakers & headphones (Recommended)
+chinesesimplified.InstallEngineAfter=同时为当前所有输出设备安装 Klara 音频引擎（推荐，打开即用）
+chinesetraditional.InstallEngineAfter=同時為目前所有輸出裝置安裝 Klara 音訊引擎（推薦，打開即用）
+japanese.InstallEngineAfter=すべての出力デバイスに Klara オーディオエンジンを導入する（推奨）
+korean.InstallEngineAfter=현재 모든 출력 장치에 Klara 오디오 엔진 설치 (권장, 바로 사용)
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "autostart"; Description: "{cm:LaunchAtStartup}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -78,11 +85,12 @@ Source: "..\THIRD_PARTY_LICENSES.md"; DestDir: "{app}"; Flags: ignoreversion
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Klara"; ValueData: """{app}\Klara.exe"" --minimized"; Tasks: autostart; Flags: uninsdeletevalue
 
 [Icons]
-Name: "{group}\Klara"; Filename: "{app}\Klara.exe"; IconFilename: "{app}\Klara.exe"
+Name: "{group}\Klara"; Filename: "{app}\Klara.exe"
 Name: "{group}\Uninstall Klara"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\Klara"; Filename: "{app}\Klara.exe"; IconFilename: "{app}\Klara.exe"; Tasks: desktopicon
+Name: "{autodesktop}\Klara"; Filename: "{app}\Klara.exe"; Tasks: desktopicon
 
 [Run]
+Filename: "{app}\Klara.exe"; Parameters: "--install-engine all"; Verb: "runas"; Description: "{cm:InstallEngineAfter}"; Flags: shellexec waituntilterminated postinstall skipifsilent
 Filename: "{app}\Klara.exe"; Description: "{cm:LaunchAfter}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

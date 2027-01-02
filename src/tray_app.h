@@ -40,7 +40,7 @@ public:
     explicit TrayApp(HINSTANCE hInstance);
     ~TrayApp();
 
-    bool init(bool startMinimized);
+    bool init(bool startMinimized, bool shotExportMode = false);
     int runMessageLoop();
     bool exportLocalizedScreenshots(const std::wstring& outDir);
     void setVersionOverride(const std::string& ver) { versionOverride_ = ver; }
@@ -261,12 +261,12 @@ private:
     ULONGLONG lastVolSyncTick_ = 0;
     ULONGLONG lastVolPopTick_ = 0;
     int lastVolPopPct_ = -1;
-    std::vector<uint8_t> volPopWav_;
-    std::vector<uint8_t> cueHighWav_;
-    std::vector<uint8_t> cueLowWav_;
+    std::vector<float> volPopPcm_;
+    std::vector<float> cueHighPcm_;
+    std::vector<float> cueLowPcm_;
     std::mutex volPopMutex_;
     std::condition_variable volPopCv_;
-    bool volPopPending_ = false;
+    uint64_t volPopSeq_ = 0;
     int volPopTone_ = 0; // 0 = volume tick, 1 = cue high (ON/unmute), 2 = cue low (OFF/mute)
     bool volPopStop_ = false;
     std::thread volPopThread_;
@@ -353,6 +353,12 @@ private:
     bool openCalibModal_ = false;
     bool calibTempCapture_ = false;
     bool calibKeyReadyWait_ = false;
+
+    // 1st-Level Inline AI Denoise A/B Audition + 4s Ambient Noise Learner state
+    bool auditionTempRouter_ = false;
+    bool auditionForcedMonitor_ = false;
+    float auditionAbAnimPos_ = 1.0f; // 0.0 = Raw Bypass, 1.0 = Klara Processed
+    NoiseProfileInfo lastLearnedNoise_{};
     bool calibVoiceWaitEnterRelease_ = false;
     ULONGLONG calibVoiceStepEnteredTick_ = 0;
     CalibPhase calibUiPhase_ = CalibPhase::Idle;

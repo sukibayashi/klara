@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app_config.h"
+
 #include <string>
 #include <vector>
 
@@ -41,12 +43,12 @@ public:
     // Check if current process has Administrator privileges
     static bool isProcessElevated();
 
-    // Launch elevated self ("Klara.exe --install-apo <guid>" or "--uninstall-apo <guid>") and wait
-    static bool runElevatedInstall(const std::wstring& endpointGuid, bool isEnglish, std::wstring& outMessage);
-    static bool runElevatedUninstall(const std::wstring& endpointGuidOrAll, bool isEnglish, std::wstring& outMessage);
+    // Launch elevated self ("Klara.exe --install-apo <guid|all>" or "--uninstall-apo <guid|all>") and wait
+    static bool runElevatedInstall(const std::wstring& endpointGuidOrAll, AppLang lang, std::wstring& outMessage);
+    static bool runElevatedUninstall(const std::wstring& endpointGuidOrAll, AppLang lang, std::wstring& outMessage);
 
     // Actual elevated workers (called from wWinMain when invoked with --install-engine / --uninstall-engine / --uninstall-all)
-    static bool performInstallElevated(const std::wstring& endpointGuid, std::wstring& outLog);
+    static bool performInstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog);
     static bool performUninstallElevated(const std::wstring& endpointGuidOrAll, std::wstring& outLog, bool wipeProgramData = false);
 
     // Helper: extract "{xxxxxxxx-...}" GUID suffix from MMDevice ID "{0.0.0.00000000}.{xxxxxxxx-...}"

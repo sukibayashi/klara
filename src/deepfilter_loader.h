@@ -27,7 +27,8 @@ public:
 
     // Processes mono float32 block through DeepFilterNet3.
     // strength in [0.0, 1.0] maps cleanly to Attenuation Limit (0..100 dB) + subtle post-filter.
-    void process(const float* inMono, float* outMono, int numSamples, float strength);
+    // pfScale in [0.0, 1.0] optionally softens the post-filter for far-field speech in Klara Hybrid mode.
+    void process(const float* inMono, float* outMono, int numSamples, float strength, float pfScale = 1.0f);
 
 private:
     struct Impl;

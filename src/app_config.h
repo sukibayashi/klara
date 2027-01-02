@@ -44,7 +44,8 @@ struct AppConfig {
     std::wstring normalEqFile = L"Klara_Normal.txt";
     std::wstring gameEqFile = L"Klara_Game_Balanced.txt";
     std::vector<std::wstring> eqProfileOrder; // Custom user drag-reordered EQ preset sequence
-    std::unordered_map<std::wstring, DeviceEqBinding> deviceEqBindings; // keyed by lowercase playback endpoint GUID
+    std::unordered_map<std::wstring, DeviceEqBinding> deviceEqBindings;     // primary: lowercase playback endpoint GUID
+    std::unordered_map<std::wstring, DeviceEqBinding> deviceEqNameBindings; // fallback: lowercase friendly name (USB replug/GUID reset resilience)
     EqSwitchMode eqMode = EqSwitchMode::Auto;
     std::vector<std::wstring> gameProcesses;
     std::unordered_map<std::wstring, std::wstring> gameEqBindings; // lowercase .exe -> dedicated EQ file (empty = default gameEqFile)

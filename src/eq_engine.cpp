@@ -1,5 +1,6 @@
 #include "eq_engine.h"
 #include "app_config.h"
+#include "i18n.h"
 #include "../apo/klara_apo_common.h"
 
 #include <windows.h>
@@ -132,13 +133,13 @@ void EqEngine::ensureEapoBackupOnce() const {
     }
 }
 
-bool EqEngine::writeTargetPayload(const std::string& payloadUtf8, bool isEnglish, std::wstring& outError) const {
+bool EqEngine::writeTargetPayload(const std::string& payloadUtf8, AppLang lang, std::wstring& outError) const {
     const EqBackendKind backend = activeBackend();
     if (backend == EqBackendKind::KlaraApo) {
         if (!atomicWriteFile(klara_apo::kLiveEqPath, payloadUtf8)) {
-            outError = isEnglish
-                ? L"Failed to write Klara Engine live_eq.txt (reinstall Klara Engine to repair permissions)."
-                : L"无法写入 Klara 音频引擎实时配置 live_eq.txt（请重装 Klara 音频引擎修复权限）。";
+            outError = trW(lang,
+                "无法写入 Klara 音频引擎实时配置 live_eq.txt（请重装 Klara 音频引擎修复权限）。",
+                "Failed to write Klara Engine live_eq.txt (reinstall Klara Engine to repair permissions).");
             return false;
         }
         return true;
@@ -149,43 +150,43 @@ bool EqEngine::writeTargetPayload(const std::string& payloadUtf8, bool isEnglish
         fs::path cfgPath = fs::path(eapoConfigDir_) / L"config.txt";
         std::ofstream out(cfgPath, std::ios::binary | std::ios::trunc);
         if (!out.is_open()) {
-            outError = isEnglish
-                ? L"Failed to write Equalizer APO config.txt (check permissions)."
-                : L"无法写入 Equalizer APO config.txt（请检查权限）。";
+            outError = trW(lang,
+                "无法写入 Equalizer APO config.txt（请检查权限）。",
+                "Failed to write Equalizer APO config.txt (check permissions).");
             return false;
         }
         out.write(payloadUtf8.data(), static_cast<std::streamsize>(payloadUtf8.size()));
         out.flush();
         if (!out.good()) {
-            outError = isEnglish
-                ? L"Write error on Equalizer APO config.txt."
-                : L"写入 Equalizer APO config.txt 失败。";
+            outError = trW(lang,
+                "写入 Equalizer APO config.txt 失败。",
+                "Write error on Equalizer APO config.txt.");
             return false;
         }
         return true;
     }
 
-    outError = isEnglish
-        ? L"Klara Engine is not installed yet. Click 'Install Klara Engine' to enable system EQ."
-        : L"尚未安装 Klara 音频引擎，请点击左上角「安装 Klara 引擎」一键启用。";
+    outError = trW(lang,
+        "尚未安装 Klara 音频引擎，请点击左上角「安装 Klara 引擎」一键启用。",
+        "Klara Engine is not installed yet. Click 'Install Klara Engine' to enable system EQ.");
     return false;
 }
 
-bool EqEngine::applyBypass(bool isEnglish, std::wstring& outError, bool forceWrite) {
+bool EqEngine::applyBypass(AppLang lang, std::wstring& outError, bool forceWrite) {
     if (!forceWrite && lastApplied_ == kBypassSentinel) {
         return true;
     }
     const std::string payload = "# Managed by Klara (EQ Bypassed - Raw Audio)\r\nBypass: ON\r\n";
-    if (!writeTargetPayload(payload, isEnglish, outError)) {
+    if (!writeTargetPayload(payload, lang, outError)) {
         return false;
     }
     lastApplied_ = kBypassSentinel;
     return true;
 }
 
-bool EqEngine::applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError, bool forceWrite) {
+bool EqEngine::applyLocalProfile(const std::wstring& localFileName, AppLang lang, std::wstring& outError, bool forceWrite) {
     if (localFileName.empty()) {
-        outError = isEnglish ? L"No EQ profile selected." : L"尚未选择 EQ 配置文件。";
+        outError = trW(lang, "尚未选择 EQ 配置文件。", "No EQ profile selected.");
         return false;
     }
 
@@ -196,9 +197,7 @@ bool EqEngine::applyLocalProfile(const std::wstring& localFileName, bool isEngli
     fs::path srcPath = fs::path(localProfilesDir_) / localFileName;
     std::ifstream in(srcPath, std::ios::binary);
     if (!in.is_open()) {
-        outError = isEnglish
-            ? (L"Cannot read local EQ file: " + localFileName)
-            : (L"无法读取本地 EQ 文件: " + localFileName);
+        outError = trW(lang, "无法读取本地 EQ 文件: ", "Cannot read local EQ file: ") + localFileName;
         return false;
     }
     std::ostringstream ss;
@@ -207,21 +206,21 @@ bool EqEngine::applyLocalProfile(const std::wstring& localFileName, bool isEngli
     std::string payload = ss.str();
     if (!payload.empty() && payload.back() != '\n') payload += "\r\n";
 
-    if (!writeTargetPayload(payload, isEnglish, outError)) {
+    if (!writeTargetPayload(payload, lang, outError)) {
         return false;
     }
     lastApplied_ = localFileName;
     return true;
 }
 
-bool EqEngine::applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError) {
+bool EqEngine::applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, AppLang lang, std::wstring& outError) {
     std::ostringstream ss;
     ss << "# Managed by Klara (Live Preview: " << ConfigStore::wideToUtf8(labelName) << ")\r\n";
     ss << contentUtf8;
     std::string payload = ss.str();
     if (!payload.empty() && payload.back() != '\n') payload += "\r\n";
 
-    if (!writeTargetPayload(payload, isEnglish, outError)) {
+    if (!writeTargetPayload(payload, lang, outError)) {
         return false;
     }
     lastApplied_ = L"__LIVE__";

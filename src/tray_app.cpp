@@ -12,10 +12,12 @@
 #include <commdlg.h>
 #include <imm.h>
 #include <mmdeviceapi.h>
+#include <audioclient.h>
 #include <endpointvolume.h>
-#include <mmsystem.h>
+#include <ksmedia.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -917,9 +919,9 @@ int drawSegmentedControl(const char* id, const char* const* labels, int count, i
     const float tRad = std::round(7.5f * scale);
     if (!isDark) {
         dl->AddRectFilled(ImVec2(tMin.x, tMin.y + 1.0f * scale), ImVec2(tMax.x, tMax.y + 2.0f * scale),
-                          IM_COL32(15, 23, 42, 22), tRad);
-        dl->AddRectFilled(tMin, tMax, IM_COL32(255, 255, 255, 255), tRad);
-        dl->AddRect(tMin, tMax, IM_COL32(15, 23, 42, 16), tRad, 0, 1.0f);
+                          ImGui::GetColorU32(ImVec4(0.059f, 0.090f, 0.165f, 0.086f)), tRad);
+        dl->AddRectFilled(tMin, tMax, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 1.0f)), tRad);
+        dl->AddRect(tMin, tMax, ImGui::GetColorU32(ImVec4(0.059f, 0.090f, 0.165f, 0.063f)), tRad, 0, 1.0f);
     } else {
         const bool hasChroma = (std::fabs(activeTextCol.x - activeTextCol.z) > 0.15f);
         dl->AddRectFilled(tMin, tMax, ImGui::GetColorU32(ImVec4(0.157f, 0.173f, 0.212f, 1.0f)), tRad);
@@ -929,7 +931,7 @@ int drawSegmentedControl(const char* id, const char* const* labels, int count, i
             dl->AddRect(tMin, tMax,
                         ImGui::GetColorU32(ImVec4(activeTextCol.x, activeTextCol.y, activeTextCol.z, 0.48f)), tRad, 0, 1.0f);
         } else {
-            dl->AddRect(tMin, tMax, IM_COL32(255, 255, 255, 28), tRad, 0, 1.0f);
+            dl->AddRect(tMin, tMax, ImGui::GetColorU32(ImVec4(1.0f, 1.0f, 1.0f, 0.11f)), tRad, 0, 1.0f);
         }
     }
 
@@ -2475,14 +2477,16 @@ bool TrayApp::ensureUiInitialized() {
     return true;
 }
 
-bool TrayApp::init(bool startMinimized) {
+bool TrayApp::init(bool startMinimized, bool shotExportMode) {
+    shotExportMode_ = shotExportMode;
     taskbarCreatedMsg_ = RegisterWindowMessageW(L"TaskbarCreated");
 
     ConfigStore::load(config_);
     autoRunEnabled_ = ConfigStore::isAutoRunEnabled();
     eqEngine_.setDirectories(ConfigStore::getLocalEqProfilesDir(), config_.eapoConfigDir);
 
-    if (config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 && !DeepFilterLoader::isDllAvailable()) {
+    if ((config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 || config_.aiEngine == AiDenoiseEngine::KlaraHybrid) &&
+        !DeepFilterLoader::isDllAvailable()) {
         config_.aiEngine = AiDenoiseEngine::Rnnoise;
     }
 
@@ -3498,6 +3502,7 @@ void TrayApp::drawTopHeader(float width) {
             themeDirty_ = true;
             saveConfig();
             addOrUpdateTrayIcon();
+            if (quickFlyout_.isVisible()) quickFlyout_.updateSnapshot(buildFlyoutSnapshot());
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", config_.darkTheme ? L("切换为浅色主题", "Switch to Light Mode")
@@ -3824,9 +3829,14 @@ void TrayApp::drawLeftEqPane(float width, float height) {
         if (drawKlaraDropdown("##OutPlayCmb", curOutLabel.c_str(), outNames, curOutIdx, outCmbW, actH,
                               th, config_.darkTheme, uiScale_, newOutIdx) &&
             newOutIdx >= 0 && newOutIdx < static_cast<int>(physEps.size()) && newOutIdx != curOutIdx) {
+            const std::wstring pickedId = physEps[newOutIdx]->fullId;
             persistCurrentDeviceEqBinding();
-            KlaraApoInstaller::setDefaultPlaybackEndpoint(physEps[newOutIdx]->fullId);
-            refreshApoStatus();
+            lastSelfOutputSwitchTick_ = GetTickCount64();
+            targetOutputFullId_ = pickedId;
+            for (auto& ep : apoEndpoints_) {
+                ep.isDefault = (ep.fullId == pickedId);
+            }
+            KlaraApoInstaller::setDefaultPlaybackEndpoint(pickedId);
             syncActiveOutputDevice(true);
             evaluateEqState(true);
         }
@@ -4561,7 +4571,7 @@ void TrayApp::drawRightMicPane(float width, float height) {
         ImGui::SameLine(lblColX);
         ImGui::SetCursorPosY(rY);
         std::vector<std::string> virtNames;
-        virtNames.push_back(L("(无 / 仅监听测试)", "(None / Monitor Only)"));
+        virtNames.push_back(L("(无 / 仅监听耳返)", "(None / Sidetone Only)"));
         int curVirtIdx = 0;
         for (size_t i = 0; i < virtualRenderDevices_.size(); ++i) {
             virtNames.push_back(ConfigStore::wideToUtf8(virtualRenderDevices_[i].name));
@@ -4593,8 +4603,8 @@ void TrayApp::drawRightMicPane(float width, float height) {
                                    th.accent, config_.darkTheme, uiScale_, false)) {
                 ShellExecuteW(hwnd_, L"open", L"https://vb-audio.com/Cable/", nullptr, nullptr, SW_SHOW);
                 noticePopupText_ = L(
-                    "已为你打开免费虚拟声卡 VB-Cable 官网下载页。\n\n1. 下载解压后右键管理员运行 VBCABLE_Setup_x64.exe。\n2. 点击「Install Driver」完成安装。\n3. 回到 Klara 点击「刷新」即可自动选中 CABLE Input。",
-                    "Opened the official VB-Cable download page (free).\n\n1. Unzip and run VBCABLE_Setup_x64.exe as Administrator.\n2. Click 'Install Driver'.\n3. Return to Klara and click 'Ref' to auto-select CABLE Input.");
+                    "已为你打开免费虚拟声卡 VB-Cable 官网下载页。\n\n1. 下载解压后右键管理员运行 VBCABLE_Setup_x64.exe。\n2. 点击「Install Driver」完成驱动安装。\n3. 按提示重启电脑，让虚拟声卡驱动完整生效。\n4. 重启后回到 Klara 点击「刷新」即可自动选中 CABLE Input。",
+                    "Opened the official VB-Cable download page (free).\n\n1. Unzip and run VBCABLE_Setup_x64.exe as Administrator.\n2. Click 'Install Driver' to install the driver.\n3. Reboot your PC as prompted so the virtual driver takes full effect.\n4. After reboot, return to Klara and click 'Ref' to auto-select CABLE Input.");
                 openNoticeModal_ = true;
             }
             if (ImGui::IsItemHovered()) {
@@ -4715,9 +4725,7 @@ void TrayApp::drawRightMicPane(float width, float height) {
     if (fontSmall_) ImGui::PopFont();
     ImGui::Dummy(ImVec2(innerW, meterH));
 
-    ImGui::Dummy(ImVec2(1, S(2)));
     ImGui::Separator();
-    ImGui::Dummy(ImVec2(1, S(2)));
 
     // 4. AI Denoise + De-Reverb + 2-Step Calibration (pixel-centered row!)
     {
@@ -4742,30 +4750,37 @@ void TrayApp::drawRightMicPane(float width, float height) {
 
         const bool dfAvail = DeepFilterLoader::isDllAvailable();
         std::vector<std::string> engItems = {
+            dfAvail ? L("Klara 智能混合 (近远自适应)", "Klara Hybrid (Near + Far)")
+                    : L("Klara 智能混合 (未下载)", "Klara Hybrid (Missing)"),
             dfAvail ? L("DeepFilterNet3 (游戏自动切极轻)", "DeepFilterNet3 (Game Auto-Eco)")
                     : L("DeepFilterNet3 (未下载)", "DeepFilterNet3 (Missing)"),
             dfAvail ? L("DeepFilterNet3 (全程开启)", "DeepFilterNet3 (Always On)")
                     : L("DeepFilterNet3 (未下载)", "DeepFilterNet3 (Missing)"),
             L("RNNoise (全程极轻 ~1% CPU)", "RNNoise (Ultra-Light ~1% CPU)")
         };
-        int engIdx = 2;
-        if (config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 && dfAvail) {
-            engIdx = config_.gameLightweightMic ? 0 : 1;
+        int engIdx = 3;
+        if (config_.aiEngine == AiDenoiseEngine::KlaraHybrid && dfAvail) {
+            engIdx = 0;
+        } else if (config_.aiEngine == AiDenoiseEngine::DeepFilterNet3 && dfAvail) {
+            engIdx = config_.gameLightweightMic ? 1 : 2;
         }
         const float calBtnW = calcMicBtnW(L("两步校准向导", "Calibrate"), 112.0f, 20.0f);
         const float engW = std::max(S(140), ImGui::GetContentRegionAvail().x - calBtnW - S(8));
         int newEngIdx = engIdx;
         if (drawKlaraDropdown("##AiEngCmb", engItems[engIdx].c_str(), engItems, engIdx, engW, ctrlH,
                               th, config_.darkTheme, uiScale_, newEngIdx)) {
-            if ((newEngIdx == 0 || newEngIdx == 1) && !dfAvail) {
+            if ((newEngIdx == 0 || newEngIdx == 1 || newEngIdx == 2) && !dfAvail) {
                 noticePopupText_ = L("未在 Klara.exe 同目录找到 deep_filter_ladspa.dll。",
                                      "deep_filter_ladspa.dll not found next to Klara.exe.");
                 openNoticeModal_ = true;
             } else {
                 if (newEngIdx == 0) {
-                    config_.aiEngine = AiDenoiseEngine::DeepFilterNet3;
+                    config_.aiEngine = AiDenoiseEngine::KlaraHybrid;
                     config_.gameLightweightMic = true;
                 } else if (newEngIdx == 1) {
+                    config_.aiEngine = AiDenoiseEngine::DeepFilterNet3;
+                    config_.gameLightweightMic = true;
+                } else if (newEngIdx == 2) {
                     config_.aiEngine = AiDenoiseEngine::DeepFilterNet3;
                     config_.gameLightweightMic = false;
                 } else {
@@ -4781,7 +4796,7 @@ void TrayApp::drawRightMicPane(float width, float height) {
                                th.accent, config_.darkTheme, uiScale_, false)) {
             if (!router_.isRunning()) {
                 std::wstring err;
-                if (router_.start(config_.captureDeviceId, L"", false, L"", config_.inputChannelMode, en, err)) {
+                if (router_.start(config_.captureDeviceId, L"", false, L"", config_.inputChannelMode, config_.language, err)) {
                     calibTempCapture_ = true;
                 } else {
                     noticePopupText_ = ConfigStore::wideToUtf8(err);
@@ -4838,9 +4853,299 @@ void TrayApp::drawRightMicPane(float width, float height) {
         if (ch) { config_.dereverbAmount = drPct / 100.0f; pushDspParams(); saveConfig(); }
     }
 
-    ImGui::Dummy(ImVec2(1, S(2)));
+    // 4b. 1st-Level Inline A/B Audition & 4s Ambient Noise Learner Strip (zero silent config mutation!)
+    {
+        auto releaseTempMonitorIfNeeded = [&]() {
+            if (auditionTempRouter_) {
+                if (router_.auditionMode() == AuditionMode::Idle) {
+                    router_.stop();
+                    auditionTempRouter_ = false;
+                    auditionForcedMonitor_ = false;
+                } else if (auditionForcedMonitor_ && router_.auditionMode() != AuditionMode::PlayingLoop) {
+                    router_.updateMonitor(false, config_.monitorDeviceId);
+                    auditionForcedMonitor_ = false;
+                }
+            } else if (auditionForcedMonitor_) {
+                if (!config_.monitorEnabled && router_.isRunning()) {
+                    router_.updateMonitor(false, config_.monitorDeviceId);
+                }
+                auditionForcedMonitor_ = false;
+            }
+        };
+
+        auto ensureAuditionAudioReady = [&](bool needSpeakers) -> bool {
+            if (!router_.isRunning()) {
+                if (config_.captureDeviceId.empty() && !captureDevices_.empty()) {
+                    config_.captureDeviceId = captureDevices_[0].id;
+                }
+                std::wstring err;
+                if (!router_.start(config_.captureDeviceId, L"", needSpeakers, config_.monitorDeviceId,
+                                   config_.inputChannelMode, config_.language, err, true)) {
+                    noticePopupText_ = ConfigStore::wideToUtf8(err);
+                    openNoticeModal_ = true;
+                    return false;
+                }
+                pushDspParams();
+                auditionTempRouter_ = true;
+                auditionForcedMonitor_ = needSpeakers;
+            } else if (needSpeakers && !router_.isMonitorActive()) {
+                router_.updateMonitor(true, config_.monitorDeviceId);
+                auditionForcedMonitor_ = true;
+            } else if (!needSpeakers && auditionForcedMonitor_) {
+                if (!config_.monitorEnabled) router_.updateMonitor(false, config_.monitorDeviceId);
+                auditionForcedMonitor_ = false;
+            }
+            return true;
+        };
+
+        // Poll completed 4s ambient noise FFT profile & auto-release temp capture if 10s clip auto-finished
+        NoiseProfileInfo learned{};
+        if (router_.consumeNoiseSampleReady(learned)) {
+            lastLearnedNoise_ = learned;
+            releaseTempMonitorIfNeeded();
+        } else if ((auditionTempRouter_ || auditionForcedMonitor_) && router_.auditionMode() == AuditionMode::Idle) {
+            releaseTempMonitorIfNeeded();
+        }
+
+        const AuditionMode aMode = router_.auditionMode();
+        const bool isRecVoice = (aMode == AuditionMode::RecordingVoice);
+        const bool isPlaying  = (aMode == AuditionMode::PlayingLoop);
+        const bool isRecNoise = (aMode == AuditionMode::RecordingNoise);
+        const bool hasClip    = router_.hasAuditionClip();
+        const float clipDur   = router_.auditionDurationSec();
+        const float clipCur   = router_.auditionProgressSec();
+        const NoiseProfileInfo nInfo = router_.dsp().getNoiseProfileInfo();
+
+        // Crisp 3-state inline icon button: neutral gray at rest, solid vivid fill + pure white ink when active!
+        // glyphKind: 0 = none, 1 = record dot, 2 = play triangle, 3 = stop square, 4 = checkmark
+        auto drawInlineAudBtn = [&](const char* idAndLbl, float w, float h,
+                                    bool isSolidActive, const ImVec4& solidCol,
+                                    int glyphKind, const ImVec4& idleGlyphCol) -> bool {
+            ImVec2 bp = ImGui::GetCursorScreenPos();
+            ImDrawList* bdl = ImGui::GetWindowDrawList();
+            bool clk = ImGui::InvisibleButton(idAndLbl, ImVec2(w, h));
+            bool hov = ImGui::IsItemHovered();
+            bool act = ImGui::IsItemActive();
+
+            const char* hashPos = std::strstr(idAndLbl, "##");
+            const char* dispEnd = hashPos ? hashPos : (idAndLbl + std::strlen(idAndLbl));
+            const float alphaMul = ImGui::GetStyle().Alpha;
+            const float rad = std::round(8.0f * uiScale_);
+
+            ImVec4 bgCol;
+            ImVec4 fgCol;
+            ImVec4 gCol;
+            if (isSolidActive) {
+                float lift = act ? 0.86f : (hov ? 1.07f : 1.0f);
+                bgCol = ImVec4(std::clamp(solidCol.x * lift, 0.0f, 1.0f),
+                               std::clamp(solidCol.y * lift, 0.0f, 1.0f),
+                               std::clamp(solidCol.z * lift, 0.0f, 1.0f), alphaMul);
+                fgCol = ImVec4(1.0f, 1.0f, 1.0f, alphaMul);
+                gCol  = fgCol;
+            } else {
+                bgCol = (hov || act) ? th.inputHover : th.inputBg;
+                bgCol.w *= alphaMul;
+                fgCol = th.textPrimary;
+                fgCol.w *= alphaMul;
+                gCol  = idleGlyphCol;
+                gCol.w *= alphaMul;
+            }
+
+            bdl->AddRectFilled(bp, ImVec2(bp.x + w, bp.y + h), ImGui::GetColorU32(bgCol), rad);
+
+            ImVec2 tsz = ImGui::CalcTextSize(idAndLbl, dispEnd);
+            const float gW = (glyphKind != 0) ? S(8.0f) : 0.0f;
+            const float gGap = (glyphKind != 0) ? S(5.5f) : 0.0f;
+            const float totalW = gW + gGap + tsz.x;
+            const float startX = std::floor(bp.x + (w - totalW) * 0.5f);
+            const float cy = bp.y + h * 0.5f;
+            const ImU32 gU32 = ImGui::GetColorU32(gCol);
+
+            if (glyphKind == 1) {
+                bdl->AddCircleFilled(ImVec2(startX + S(4.0f), cy), S(3.5f), gU32, 16);
+            } else if (glyphKind == 2) {
+                const float x0 = startX + S(1.0f);
+                bdl->AddTriangleFilled(ImVec2(x0, cy - S(4.2f)), ImVec2(x0, cy + S(4.2f)),
+                                       ImVec2(x0 + S(6.8f), cy), gU32);
+            } else if (glyphKind == 3) {
+                const float hs = S(3.4f);
+                const float gx = startX + S(4.0f);
+                bdl->AddRectFilled(ImVec2(gx - hs, cy - hs), ImVec2(gx + hs, cy + hs), gU32, S(1.2f));
+            } else if (glyphKind == 4) {
+                const float gx = startX + S(3.8f);
+                const float st = std::max(1.5f, S(1.65f));
+                bdl->AddLine(ImVec2(gx - S(3.4f), cy + S(0.2f)), ImVec2(gx - S(0.8f), cy + S(2.8f)), gU32, st);
+                bdl->AddLine(ImVec2(gx - S(0.8f), cy + S(2.8f)), ImVec2(gx + S(3.8f), cy - S(2.8f)), gU32, st);
+            }
+
+            bdl->AddText(ImVec2(startX + gW + gGap, std::floor(cy - tsz.y * 0.5f)),
+                         ImGui::GetColorU32(fgCol), idAndLbl, dispEnd);
+            return clk;
+        };
+
+        const float rowY = ImGui::GetCursorPosY();
+        float curX = S(14);
+        const float gapX = S(6);
+
+        // 1) Record Sample (neutral gray + red dot at rest; solid crimson + white live timer when recording)
+        char recLbl[128];
+        if (isRecVoice) {
+            std::snprintf(recLbl, sizeof(recLbl), L("停止 %.1fs###AudRecBtn", "Stop %.1fs###AudRecBtn"), clipDur);
+        } else {
+            std::snprintf(recLbl, sizeof(recLbl), "%s", L("录试听###AudRecBtn", "Record###AudRecBtn"));
+        }
+        const float recW = std::max(S(78), std::ceil(ImGui::CalcTextSize(recLbl, nullptr, true).x + S(28)));
+        ImGui::SetCursorPos(ImVec2(curX, rowY));
+        if (drawInlineAudBtn(recLbl, recW, ctrlH, isRecVoice, th.accentDanger, isRecVoice ? 3 : 1, th.accentDanger)) {
+            if (isRecVoice) {
+                router_.stopAuditionRecord();
+                releaseTempMonitorIfNeeded();
+            } else {
+                router_.stopAuditionPlayback();
+                router_.cancelNoiseSampleRecord();
+                if (ensureAuditionAudioReady(false)) {
+                    router_.startAuditionRecord(10);
+                }
+            }
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", L("录制最多 10 秒干声（纯内存不落盘），随后可循环试听并实时拖动上方降噪滑块",
+                                      "Record up to 10s dry voice in RAM (never saved to disk) to loop-test sliders live"));
+        }
+        curX += recW + gapX;
+
+        // 2) Loop Playback (disabled gray when empty; neutral + green triangle when ready; solid green when playing)
+        char playLbl[128];
+        if (isPlaying) {
+            std::snprintf(playLbl, sizeof(playLbl), L("停播 %.1fs###AudPlayBtn", "Stop %.1fs###AudPlayBtn"), clipCur);
+        } else {
+            std::snprintf(playLbl, sizeof(playLbl), "%s", L("循环试听###AudPlayBtn", "Play Loop###AudPlayBtn"));
+        }
+        const float playW = std::max(S(88), std::ceil(ImGui::CalcTextSize(playLbl, nullptr, true).x + S(28)));
+        ImGui::SetCursorPos(ImVec2(curX, rowY));
+        ImGui::BeginDisabled(!hasClip && !isPlaying);
+        if (drawInlineAudBtn(playLbl, playW, ctrlH, isPlaying, th.accentGreen, isPlaying ? 3 : 2, th.accentGreen)) {
+            if (isPlaying) {
+                router_.stopAuditionPlayback();
+                releaseTempMonitorIfNeeded();
+            } else if (ensureAuditionAudioReady(true)) {
+                router_.startAuditionPlayback(router_.auditionBypass());
+            }
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", hasClip
+                ? L("循环回放刚才的录音（仅送往本地耳机，绝不外泄给语音/游戏）；播放时可直接拖动上方滑块实时对比",
+                    "Loop your recorded clip to local headphones only (never leaks to chat/games) while tweaking sliders live")
+                : L("请先点击左侧「录试听」录制一段人声样本", "Click 'Record' first to capture a short voice sample"));
+        }
+        curX += playW + gapX;
+
+        // 3) Native Klara A/B Segmented Switch: [原始干声 | 降噪效果] (zero colored-box confusion!)
+        const char* abLbls[2] = { L("原始干声", "Raw"), L("降噪效果", "Denoised") };
+        const float abItemW = std::max(ImGui::CalcTextSize(abLbls[0]).x, ImGui::CalcTextSize(abLbls[1]).x);
+        const float abW = std::max(S(136), std::ceil((abItemW + S(18)) * 2.0f));
+        const int abIdx = router_.auditionBypass() ? 0 : 1;
+        ImGui::SetCursorPos(ImVec2(curX, rowY));
+        ImGui::BeginDisabled(!hasClip);
+        int abClk = drawSegmentedControl("##AudAbSeg", abLbls, 2, abIdx, auditionAbAnimPos_,
+                                         abW, ctrlH, th, config_.darkTheme, uiScale_,
+                                         (abIdx == 0) ? th.accentOrange : th.accentGreen);
+        if (abClk >= 0) {
+            router_.setAuditionBypass(abClk == 0);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            ImGui::SetTooltip("%s", L("试听时一键切换「原始干声」与「降噪效果」做实时盲听对比",
+                                      "Switch live between Raw original and Denoised audio during loop audition"));
+        }
+        curX += abW;
+
+        // Compact clear-clip × button (only shown when a recorded clip exists!)
+        if (hasClip && !isRecVoice) {
+            curX += S(4);
+            ImGui::SetCursorPos(ImVec2(curX, rowY));
+            ImVec2 cp = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##AudClrClip", ImVec2(ctrlH, ctrlH))) {
+                router_.clearAuditionClip();
+                releaseTempMonitorIfNeeded();
+            }
+            bool cHov = ImGui::IsItemHovered();
+            ImVec4 cBg = cHov ? ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z, config_.darkTheme ? 0.24f : 0.14f) : th.inputBg;
+            dl->AddRectFilled(cp, ImVec2(cp.x + ctrlH, cp.y + ctrlH), ImGui::GetColorU32(cBg), std::round(8.0f * uiScale_));
+            drawCenteredCloseX(dl, cp.x, cp.y, ctrlH, S(4.2f), S(0.9f), ImGui::GetColorU32(cHov ? th.accentDanger : th.textSecondary));
+            if (cHov) ImGui::SetTooltip("%s", L("清除试听录音", "Clear recorded sample"));
+            curX += ctrlH;
+        }
+
+        // 4) Right-aligned Ambient Noise Sample / Spectral Fingerprint (explicitly inside AI Denoise!)
+        const float rightEdgeX = S(14) + innerW;
+        if (nInfo.hasProfile && !isRecNoise) {
+            const char* profLbl = nInfo.active ? L("噪音指纹###AudNoiseBtn", "Noise Filter###AudNoiseBtn")
+                                               : L("指纹已停###AudNoiseBtn", "Filter Off###AudNoiseBtn");
+            const float profW = std::max(S(96), std::ceil(ImGui::CalcTextSize(profLbl, nullptr, true).x + S(28)));
+            const float clrBtnW = ctrlH;
+            const float groupW = profW + S(4) + clrBtnW;
+            const float startRightX = std::max(curX + gapX, rightEdgeX - groupW);
+
+            ImGui::SetCursorPos(ImVec2(startRightX, rowY));
+            if (drawInlineAudBtn(profLbl, profW, ctrlH, nInfo.active, th.accent, nInfo.active ? 4 : 0, th.textSecondary)) {
+                router_.dsp().setCustomNoiseProfileEnabled(!nInfo.active);
+            }
+            if (ImGui::IsItemHovered()) {
+                char tipBuf[256];
+                std::snprintf(tipBuf, sizeof(tipBuf),
+                              L("环境噪音指纹（底噪 %.0f dB · 主噪 %.0f Hz）\n点击临时启停以对比抑噪效果，绝不改动你的 AI 降噪滑块",
+                                "Room Noise Profile (Floor %.0f dB · Peak %.0f Hz)\nClick to toggle on/off for comparison — never alters your AI Denoise slider"),
+                              nInfo.floorDb, nInfo.dominantHz);
+                ImGui::SetTooltip("%s", tipBuf);
+            }
+
+            ImGui::SetCursorPos(ImVec2(startRightX + profW + S(4), rowY));
+            ImVec2 np = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##AudClrNoise", ImVec2(clrBtnW, ctrlH))) {
+                router_.dsp().clearNoiseProfile();
+            }
+            bool nHov = ImGui::IsItemHovered();
+            ImVec4 nBg = nHov ? ImVec4(th.accentDanger.x, th.accentDanger.y, th.accentDanger.z, config_.darkTheme ? 0.24f : 0.14f) : th.inputBg;
+            dl->AddRectFilled(np, ImVec2(np.x + clrBtnW, np.y + ctrlH), ImGui::GetColorU32(nBg), std::round(8.0f * uiScale_));
+            drawCenteredCloseX(dl, np.x, np.y, ctrlH, S(4.2f), S(0.9f), ImGui::GetColorU32(nHov ? th.accentDanger : th.textSecondary));
+            if (nHov) ImGui::SetTooltip("%s", L("清除环境噪音指纹", "Clear ambient noise profile"));
+        } else {
+            char smpLbl[128];
+            if (isRecNoise) {
+                int pct = static_cast<int>(std::round(router_.noiseSampleProgress01() * 100.0f));
+                std::snprintf(smpLbl, sizeof(smpLbl), L("采样中 %d%%###AudNoiseBtn", "Sampling %d%%###AudNoiseBtn"), pct);
+            } else {
+                std::snprintf(smpLbl, sizeof(smpLbl), "%s", L("环境噪采样 4s###AudNoiseBtn", "Sample Noise 4s###AudNoiseBtn"));
+            }
+            const float smpW = std::max(S(112), std::ceil(ImGui::CalcTextSize(smpLbl, nullptr, true).x + S(22)));
+            const float startRightX = std::max(curX + gapX, rightEdgeX - smpW);
+            ImGui::SetCursorPos(ImVec2(startRightX, rowY));
+            if (drawInlineAudBtn(smpLbl, smpW, ctrlH, isRecNoise, th.accent, 0, th.textSecondary)) {
+                if (isRecNoise) {
+                    router_.cancelNoiseSampleRecord();
+                    releaseTempMonitorIfNeeded();
+                } else {
+                    router_.stopAuditionRecord();
+                    router_.stopAuditionPlayback();
+                    if (ensureAuditionAudioReady(false)) {
+                        router_.startNoiseSampleRecord(4);
+                    }
+                }
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", L("请保持安静，采集 4 秒环境底噪（修路/空调/风扇/电流声）生成专属抑噪指纹，不会修改你的 AI 降噪设定",
+                                          "Stay quiet to sample 4s of room noise (AC/fan/construction/hum) for a custom spectral filter — never modifies your AI Denoise setting"));
+            }
+        }
+
+        // Cleanly advance vertical cursor past this custom-positioned row
+        ImGui::SetCursorPos(ImVec2(S(14), rowY + ctrlH));
+        ImGui::Dummy(ImVec2(innerW, 0.0f));
+    }
+
     ImGui::Separator();
-    ImGui::Dummy(ImVec2(1, S(2)));
 
     // 5. Studio Voice FX (Row 1: 5 Built-in Presets | Row 2: Unlimited Portable Custom Voice Profiles + New/Save/As/Del/Dir!)
     {
@@ -5310,13 +5615,12 @@ void TrayApp::drawRightMicPane(float width, float height) {
 }
 
 void TrayApp::runApoAction(bool isInstall, const std::wstring& targetGuid) {
-    const bool en = (config_.language == AppLang::EnUS);
     bool micWasRunning = router_.isRunning();
     if (micWasRunning) router_.stop();
 
     std::wstring msg;
-    if (isInstall) KlaraApoInstaller::runElevatedInstall(targetGuid, en, msg);
-    else KlaraApoInstaller::runElevatedUninstall(targetGuid, en, msg);
+    if (isInstall) KlaraApoInstaller::runElevatedInstall(targetGuid, config_.language, msg);
+    else KlaraApoInstaller::runElevatedUninstall(targetGuid, config_.language, msg);
 
     eqEngine_.clearCache();
     refreshApoStatus();
@@ -5328,7 +5632,6 @@ void TrayApp::runApoAction(bool isInstall, const std::wstring& targetGuid) {
 }
 
 void TrayApp::drawApoEngineModal() {
-    const bool en = (config_.language == AppLang::EnUS);
     ThemePalette th = getTheme(config_.darkTheme);
     auto L = [lang = config_.language](const char* zh, const char* e) { return tr(lang, zh, e); };
 
@@ -5337,10 +5640,27 @@ void TrayApp::drawApoEngineModal() {
         openApoModal_ = false;
     }
 
+    // Filter out virtual loopback cables (e.g. CABLE Input) unless already installed so users never install EQ onto virtual mic cables!
+    std::vector<const RenderEndpointInfo*> visibleEps;
+    visibleEps.reserve(apoEndpoints_.size());
+    int uninstalledPhysCount = 0;
+    for (const auto& ep : apoEndpoints_) {
+        const bool isVirt = WasapiRouter::isVirtualAudioDeviceName(ep.friendlyName);
+        if (!isVirt || ep.apoState == EndpointApoState::KlaraInstalled) {
+            visibleEps.push_back(&ep);
+            if (!isVirt && ep.apoState != EndpointApoState::KlaraInstalled) {
+                ++uninstalledPhysCount;
+            }
+        }
+    }
+    if (visibleEps.empty()) {
+        for (const auto& ep : apoEndpoints_) visibleEps.push_back(&ep);
+    }
+
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     ImVec2 center = vp->GetCenter();
     const float modalW = std::min(S(724), vp->Size.x - S(40));
-    const int visEps = std::clamp(static_cast<int>(apoEndpoints_.size()), 1, 4);
+    const int visEps = std::clamp(static_cast<int>(visibleEps.size()), 1, 4);
     const float targetModalH = S(238) + static_cast<float>(visEps) * std::round(S(66));
     const float modalH = std::min(targetModalH, std::min(S(510), vp->Size.y - S(40)));
     ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
@@ -5402,7 +5722,7 @@ void TrayApp::drawApoEngineModal() {
         const float footerBtnH = S(34);
         const float maxListH = std::max(S(120), ImGui::GetWindowHeight() - ImGui::GetCursorPosY() - footerGap * 2.0f - footerBtnH);
         const float rowH = std::round(S(64));
-        const float contentListH = (apoEndpoints_.empty() ? rowH : static_cast<float>(apoEndpoints_.size()) * rowH) + 2.0f;
+        const float contentListH = (visibleEps.empty() ? rowH : static_cast<float>(visibleEps.size()) * rowH) + 2.0f;
         const bool needScroll = (contentListH > maxListH + 0.5f);
         const float listH = std::min(maxListH, contentListH);
 
@@ -5416,8 +5736,8 @@ void TrayApp::drawApoEngineModal() {
             const float listW = ImGui::GetContentRegionAvail().x;
             const float padX = std::round(S(16));
             ImDrawList* ldl = ImGui::GetWindowDrawList();
-            for (size_t i = 0; i < apoEndpoints_.size(); ++i) {
-                const auto& ep = apoEndpoints_[i];
+            for (size_t i = 0; i < visibleEps.size(); ++i) {
+                const auto& ep = *visibleEps[i];
                 ImGui::PushID(static_cast<int>(i));
 
                 const ImVec2 rowOrigin = ImGui::GetCursorScreenPos();
@@ -5496,6 +5816,15 @@ void TrayApp::drawApoEngineModal() {
         const char* refApoLbl = L("刷新状态", "Refresh");
         const float refApoW = std::max(S(104), std::ceil(ImGui::CalcTextSize(refApoLbl).x + S(24)));
         if (ImGui::Button(refApoLbl, ImVec2(refApoW, S(34)))) refreshApoStatus();
+        if (uninstalledPhysCount > 0) {
+            ImGui::SameLine(0.0f, S(8));
+            const char* instAllLbl = L("一键安装全部设备", "Install All Devices");
+            const float instAllW = std::max(S(148), std::ceil(ImGui::CalcTextSize(instAllLbl).x + S(24)));
+            if (drawSolidButton(instAllLbl, ImVec2(instAllW, S(34)),
+                                th.accentGreen, th.accentGreenHover, th.accentGreenActive)) {
+                runApoAction(true, L"all");
+            }
+        }
         ImGui::SameLine();
         const float closeW = S(104);
         ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() - closeW - S(20), apoFootY));
@@ -7124,7 +7453,7 @@ void TrayApp::drawHeadphoneMatchModal() {
         hearingStepHintKind_ = 0;
         if (!isEqBypassed_ && !hearingBypassActive_) {
             std::wstring bypassErr;
-            eqEngine_.applyBypass(en, bypassErr);
+            eqEngine_.applyBypass(config_.language, bypassErr);
             hearingBypassActive_ = true;
         }
         if (hearingTuner_.startSession(err)) {
@@ -7321,6 +7650,27 @@ void TrayApp::drawHeadphoneMatchModal() {
                 ImGui::TextColored(th.textSecondary, "%s",
                     L("  未找到匹配的耳机型号。可尝试缩短关键词，或切换到「听感调音」直接定制。",
                       "  No matching headphone found. Try a shorter keyword or use Hearing Tune."));
+                ImGui::Dummy(ImVec2(1, S(10)));
+                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + S(10));
+                const char* goHearLbl = L("一键前往「纯音测听」定制", "Open Pure-Tone Hearing Test");
+                const float goHearW = std::max(S(172), std::ceil(ImGui::CalcTextSize(goHearLbl).x + S(24)));
+                if (drawSoftStatusPill("##EmptyGoHear", goHearLbl, ImVec2(goHearW, S(30)),
+                                       th.accent, config_.darkTheme, uiScale_, false)) {
+                    autoEqModalTab_ = 1;
+                    autoEqTabAnimPos_ = 1.0f;
+                    hearingMethod_ = 0;
+                    hearingMethodAnimPos_ = 0.0f;
+                }
+                ImGui::SameLine(0.0f, S(8));
+                const char* goAbLbl = L("一键前往「听歌盲选」定制", "Open Music A/B Blind Tuner");
+                const float goAbW = std::max(S(172), std::ceil(ImGui::CalcTextSize(goAbLbl).x + S(24)));
+                if (drawSoftStatusPill("##EmptyGoMusicAb", goAbLbl, ImVec2(goAbW, S(30)),
+                                       th.accentGreen, config_.darkTheme, uiScale_, false)) {
+                    autoEqModalTab_ = 1;
+                    autoEqTabAnimPos_ = 1.0f;
+                    hearingMethod_ = 2;
+                    hearingMethodAnimPos_ = 2.0f;
+                }
             }
             ImGui::EndChild();
             ImGui::PopStyleVar(2);
@@ -8143,9 +8493,10 @@ void TrayApp::drawOnboardingCard() {
     const float rx1 = std::clamp(tr[2] + pad, rx0 + S(40), winX + winW);
     const float ry1 = std::clamp(tr[3] + pad, ry0 + S(24), winY + winH);
 
-    // Compact, scannable guide card (zero awkward orphan-character line breaks!)
+    // Compact, scannable guide card (grows cleanly on Step 3/4 if VB-Cable is missing so download button never clips!)
+    const bool missingVirtualCable = (step == 2 && virtualRenderDevices_.empty());
     const float cardW = S(448);
-    const float cardH = S(162);
+    const float cardH = missingVirtualCable ? S(214) : S(162);
     float cx = winX + (winW - cardW) * 0.5f;
     float cy = winY + (winH - cardH) * 0.5f;
     if (step == 0) {
@@ -8178,8 +8529,11 @@ void TrayApp::drawOnboardingCard() {
                 "Click top-left to install Klara Engine (lossless uninstall)."),
         L("支持切设备独立记 EQ，点「耳机库」匹配或「听感调音」。\n微调不满意可随时按 Ctrl+Z 撤销。",
           "Per-device EQ memory, 5,000+ AutoEq & Hearing Tune.\nPress Ctrl+Z anytime to undo any EQ tweak."),
-        L("这里选物理麦与 CABLE Input，游戏里选 CABLE Output。",
-          "Pick mic & CABLE Input here; use CABLE Output in games."),
+        missingVirtualCable
+            ? L("未检测到虚拟声卡（仅用耳机 EQ 可跳过）；如需把 AI 降噪接入语音/游戏，请先安装免费 VB-Cable：",
+                "No virtual cable detected (skip if EQ only). To route AI Denoise into chat/games, install free VB-Cable:")
+            : L("这里选物理麦与 CABLE Input，游戏里选 CABLE Output。",
+                "Pick mic & CABLE Input here; use CABLE Output in games."),
         L("一键校准降噪与人声美化，不满意随时按 Ctrl+Z 撤销。",
           "Calibrate denoise or shape voice; Ctrl+Z undoes anytime.")
     };
@@ -8201,6 +8555,16 @@ void TrayApp::drawOnboardingCard() {
         ImGui::Dummy(ImVec2(1, S(8)));
 
         drawWrappedTextCjk(bodies[step], ImGui::GetContentRegionAvail().x, th.textPrimary, S(2));
+
+        if (missingVirtualCable) {
+            ImGui::Dummy(ImVec2(1, S(8)));
+            const char* vbLbl = L("前往免费下载 VB-Cable →", "Download Free VB-Cable →");
+            const float vbW = std::max(S(186), std::ceil(ImGui::CalcTextSize(vbLbl).x + S(24)));
+            if (drawSoftStatusPill("##OnboardVbBtn", vbLbl, ImVec2(vbW, S(28)),
+                                   th.accent, config_.darkTheme, uiScale_, false)) {
+                ShellExecuteW(nullptr, L"open", L"https://vb-audio.com/Cable/", nullptr, nullptr, SW_SHOWNORMAL);
+            }
+        }
 
         const float footY = cardH - S(16) - S(34);
         ImGui::SetCursorPos(ImVec2(S(20), footY));
@@ -8762,22 +9126,32 @@ void TrayApp::refreshApoStatus() {
 }
 
 void TrayApp::persistCurrentDeviceEqBinding() {
-    if (activeOutputGuid_.empty()) return;
+    if (activeOutputGuid_.empty() || shotExportMode_) return;
     std::wstring lowGuid = ConfigStore::toLower(activeOutputGuid_);
-    config_.deviceEqBindings[lowGuid] = DeviceEqBinding{config_.normalEqFile, config_.gameEqFile};
+    const DeviceEqBinding curBind{config_.normalEqFile, config_.gameEqFile};
+    config_.deviceEqBindings[lowGuid] = curBind;
+    // Also mirror binding by normalized friendly name so USB DAC replug / driver update GUID resets NEVER lose per-device EQ!
+    for (const auto& ep : apoEndpoints_) {
+        if (ConfigStore::toLower(ep.guid) == lowGuid && !ep.friendlyName.empty()) {
+            config_.deviceEqNameBindings[ConfigStore::toLower(ep.friendlyName)] = curBind;
+            break;
+        }
+    }
 }
 
 void TrayApp::syncActiveOutputDevice(bool loadSavedBinding) {
     std::wstring defGuid;
+    std::wstring defFriendlyName;
     for (const auto& ep : apoEndpoints_) {
         if (ep.isDefault && !WasapiRouter::isVirtualAudioDeviceName(ep.friendlyName)) {
             defGuid = ep.guid;
+            defFriendlyName = ep.friendlyName;
             break;
         }
     }
     if (defGuid.empty()) {
         for (const auto& ep : apoEndpoints_) {
-            if (ep.isDefault) { defGuid = ep.guid; break; }
+            if (ep.isDefault) { defGuid = ep.guid; defFriendlyName = ep.friendlyName; break; }
         }
     }
     if (defGuid.empty() || ConfigStore::toLower(defGuid) == ConfigStore::toLower(activeOutputGuid_)) {
@@ -8799,17 +9173,31 @@ void TrayApp::syncActiveOutputDevice(bool loadSavedBinding) {
         return false;
     };
 
-    std::wstring lowGuid = ConfigStore::toLower(defGuid);
+    const std::wstring lowGuid = ConfigStore::toLower(defGuid);
+    const std::wstring lowName = ConfigStore::toLower(defFriendlyName);
     auto it = config_.deviceEqBindings.find(lowGuid);
+    auto itName = (!lowName.empty()) ? config_.deviceEqNameBindings.find(lowName) : config_.deviceEqNameBindings.end();
+
     if (it != config_.deviceEqBindings.end()) {
         if (!it->second.normalEq.empty() && profileExists(it->second.normalEq)) config_.normalEqFile = it->second.normalEq;
         if (!it->second.gameEq.empty() && profileExists(it->second.gameEq)) config_.gameEqFile = it->second.gameEq;
-    } else if (hadPrev) {
-        // Brand-new playback device never configured before -> default cleanly to Klara_Normal / Klara_Game_Balanced
+        // Backfill friendly-name fallback for existing users upgrading from older settings.ini
+        if (!lowName.empty() && itName == config_.deviceEqNameBindings.end()) {
+            config_.deviceEqNameBindings[lowName] = DeviceEqBinding{config_.normalEqFile, config_.gameEqFile};
+        }
+    } else if (itName != config_.deviceEqNameBindings.end()) {
+        // USB DAC power-cycle / driver update regenerated endpoint GUID -> recover exact per-device EQ by friendly name!
+        if (!itName->second.normalEq.empty() && profileExists(itName->second.normalEq)) config_.normalEqFile = itName->second.normalEq;
+        if (!itName->second.gameEq.empty() && profileExists(itName->second.gameEq)) config_.gameEqFile = itName->second.gameEq;
+        persistCurrentDeviceEqBinding();
+    } else if (hadPrev || !config_.deviceEqBindings.empty() || !config_.deviceEqNameBindings.empty()) {
+        // Unseen playback device when OTHER devices already have saved bindings:
+        // NEVER inherit another device's custom EQ (e.g. GS5_Hearing leaking onto Focusrite after restart/update)!
         if (profileExists(L"Klara_Normal.txt")) config_.normalEqFile = L"Klara_Normal.txt";
         if (profileExists(L"Klara_Game_Balanced.txt")) config_.gameEqFile = L"Klara_Game_Balanced.txt";
         persistCurrentDeviceEqBinding();
     } else {
+        // Very first launch / legacy single-device migration: preserve current default EQ
         persistCurrentDeviceEqBinding();
     }
 
@@ -8984,7 +9372,7 @@ void TrayApp::livePreviewEditorEq() {
         ss << " Q " << std::setprecision(2) << b.q << "\r\n";
     }
     std::wstring err;
-    if (!eqEngine_.applyLiveContent(editorEq_.fileName, ss.str(), config_.language == AppLang::EnUS, err)) {
+    if (!eqEngine_.applyLiveContent(editorEq_.fileName, ss.str(), config_.language, err)) {
         lastErrorText_ = err;
     } else {
         lastErrorText_.clear();
@@ -9013,7 +9401,7 @@ void TrayApp::saveEditorEq(const std::wstring& targetName) {
         std::wstring err;
         const std::wstring& activeFile = isGameModeActive_ ? config_.gameEqFile : config_.normalEqFile;
         if (!isEqBypassed_ && ConfigStore::toLower(activeFile) == ConfigStore::toLower(targetName)) {
-            eqEngine_.applyLocalProfile(targetName, config_.language == AppLang::EnUS, err, true);
+            eqEngine_.applyLocalProfile(targetName, config_.language, err, true);
         }
     }
 }
@@ -9139,6 +9527,7 @@ bool TrayApp::tryPasteEqFromClipboard(bool showErrorNotice) {
 }
 
 void TrayApp::saveEqDraftCache() {
+    if (shotExportMode_) return;
     namespace fs = std::filesystem;
     fs::path draftPath = fs::path(ConfigStore::getConfigFilePath()).parent_path() / L"eq_draft.txt";
     std::error_code ec;
@@ -9148,7 +9537,8 @@ void TrayApp::saveEqDraftCache() {
     std::wstring baseName = hasUnsavedPasteDraft_
         ? (pasteDraftSuggestedName_.empty() ? editorEq_.fileName : pasteDraftSuggestedName_)
         : editorEq_.fileName;
-    out << "# klara_draft|" << (hasUnsavedPasteDraft_ ? "1" : "0") << "|" << ConfigStore::wideToUtf8(baseName) << "\r\n";
+    out << "# klara_draft|" << (hasUnsavedPasteDraft_ ? "1" : "0") << "|"
+        << ConfigStore::wideToUtf8(baseName) << "|" << ConfigStore::wideToUtf8(ConfigStore::toLower(activeOutputGuid_)) << "\r\n";
     out << std::fixed << std::setprecision(1) << "Preamp: " << editorEq_.preampDb << " dB\r\n";
     for (size_t i = 0; i < editorEq_.bands.size(); ++i) {
         const auto& b = editorEq_.bands[i];
@@ -9184,19 +9574,35 @@ void TrayApp::loadEqDraftCacheIfAny() {
 
     bool isPaste = true;
     std::wstring origName = L"pasted_eq.txt";
+    std::wstring draftGuid;
     const std::string tag = "# klara_draft|";
     if (firstLine.rfind(tag, 0) == 0) {
         std::string rest = firstLine.substr(tag.size());
         size_t sep = rest.find('|');
         if (sep != std::string::npos) {
             isPaste = (rest.substr(0, sep) == "1");
-            std::string nm = rest.substr(sep + 1);
+            std::string tail = rest.substr(sep + 1);
+            size_t sep2 = tail.find('|');
+            std::string nm = (sep2 != std::string::npos) ? tail.substr(0, sep2) : tail;
             if (!nm.empty()) origName = ConfigStore::utf8ToWide(nm);
+            if (sep2 != std::string::npos) draftGuid = ConfigStore::toLower(ConfigStore::utf8ToWide(tail.substr(sep2 + 1)));
         }
     } else if (firstLine.size() > 2 && firstLine[0] == '#') {
         std::string nm = firstLine.substr(1);
         size_t s1 = nm.find_first_not_of(" \t");
         if (s1 != std::string::npos) origName = ConfigStore::utf8ToWide(nm.substr(s1));
+    }
+
+    // Never restore another device's stale EQ draft on startup (e.g., GS5 powered off -> booted onto Focusrite)!
+    if (!activeOutputGuid_.empty() && !draftGuid.empty() &&
+        draftGuid != ConfigStore::toLower(activeOutputGuid_)) {
+        clearEqDraftCache();
+        return;
+    }
+    if (!isPaste && !editorEq_.fileName.empty() &&
+        ConfigStore::toLower(origName) != ConfigStore::toLower(editorEq_.fileName)) {
+        clearEqDraftCache();
+        return;
     }
 
     hasUnsavedPasteDraft_ = isPaste;
@@ -9268,7 +9674,7 @@ void TrayApp::applyLiveAbCandidateEq(const EqProfile& prof) {
         ss << " Q " << std::setprecision(2) << b.q << "\r\n";
     }
     std::wstring err;
-    eqEngine_.applyLiveContent(prof.fileName, ss.str(), config_.language == AppLang::EnUS, err);
+    eqEngine_.applyLiveContent(prof.fileName, ss.str(), config_.language, err);
 }
 
 float TrayApp::computePerceivedLoudnessDb(const EqProfile& eq) {
@@ -9564,7 +9970,7 @@ void TrayApp::evaluateEqState(bool forceApply) {
         activeGameName_.clear();
         if (forceApply || stateChanged) {
             std::wstring err;
-            if (!eqEngine_.applyBypass(isEn, err)) lastErrorText_ = err;
+            if (!eqEngine_.applyBypass(config_.language, err)) lastErrorText_ = err;
             else lastErrorText_.clear();
             addOrUpdateTrayIcon();
         }
@@ -9590,7 +9996,7 @@ void TrayApp::evaluateEqState(bool forceApply) {
             livePreviewEditorEq();
         } else if (!targetFile.empty()) {
             std::wstring err;
-            if (!eqEngine_.applyLocalProfile(targetFile, isEn, err, forceApply)) lastErrorText_ = err;
+            if (!eqEngine_.applyLocalProfile(targetFile, config_.language, err, forceApply)) lastErrorText_ = err;
             else lastErrorText_.clear();
             if ((stateChanged || forceApply) && !editorDirty_ && !hasUnsavedPasteDraft_ &&
                 ConfigStore::toLower(editorEq_.fileName) != ConfigStore::toLower(targetFile)) {
@@ -9602,12 +10008,11 @@ void TrayApp::evaluateEqState(bool forceApply) {
 }
 
 void TrayApp::toggleMicEngine(bool enable) {
-    const bool en = (config_.language == AppLang::EnUS);
     if (enable) {
         std::wstring err;
         if (router_.start(config_.captureDeviceId, config_.renderDeviceId,
                           config_.monitorEnabled, config_.monitorDeviceId,
-                          config_.inputChannelMode, en, err)) {
+                          config_.inputChannelMode, config_.language, err)) {
             config_.micAutoStart = !config_.renderDeviceId.empty();
             lastErrorText_.clear();
         } else {
@@ -9616,7 +10021,12 @@ void TrayApp::toggleMicEngine(bool enable) {
             openNoticeModal_ = true;
         }
     } else {
+        router_.stopAuditionRecord();
+        router_.stopAuditionPlayback();
+        router_.cancelNoiseSampleRecord();
         router_.stop();
+        auditionTempRouter_ = false;
+        auditionForcedMonitor_ = false;
         config_.micAutoStart = false;
         config_.monitorEnabled = false;
     }
@@ -9682,90 +10092,54 @@ void TrayApp::browseExeFile() {
 }
 
 void TrayApp::saveConfig() {
+    if (shotExportMode_) return;
     ConfigStore::save(config_);
 }
 
 void TrayApp::initVolumePopWav() {
-    // Synthesize a warm, crisp 28ms wooden water-droplet "pop" WAV (48 kHz 16-bit mono, ~2.7 KB RAM, zero external files!)
-    // Played via default playback endpoint so loudness naturally scales with user's exact Windows system volume!
+    // Unified Klara Organic Wooden-Droplet Sound Family (48 kHz mono float PCM, ~15 KB RAM, zero external files!)
+    //   Volume Step: single crisp wooden droplet  (470 -> 710 Hz, 28 ms)
+    //   ON / Unmute: double rising wooden droplet (470->550 Hz  ->  620->740 Hz, matched loudness)
+    //   OFF / Mute:  double falling deep droplet  (490->445 Hz  ->  365->320 Hz, matched loudness)
     constexpr uint32_t kSr = 48000;
-    constexpr uint32_t kSamples = 1344; // 28 ms
-    constexpr uint32_t kDataBytes = kSamples * 2;
-    volPopWav_.resize(44 + kDataBytes);
-    auto wr32 = [&](size_t off, uint32_t v) {
-        volPopWav_[off]     = static_cast<uint8_t>(v & 0xFF);
-        volPopWav_[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
-        volPopWav_[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFF);
-        volPopWav_[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFF);
-    };
-    auto wr16 = [&](size_t off, uint16_t v) {
-        volPopWav_[off]     = static_cast<uint8_t>(v & 0xFF);
-        volPopWav_[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
-    };
-    std::memcpy(volPopWav_.data(), "RIFF", 4);
-    wr32(4, 36 + kDataBytes);
-    std::memcpy(volPopWav_.data() + 8, "WAVEfmt ", 8);
-    wr32(16, 16); wr16(20, 1); wr16(22, 1);
-    wr32(24, kSr); wr32(28, kSr * 2); wr16(32, 2); wr16(34, 16);
-    std::memcpy(volPopWav_.data() + 36, "data", 4);
-    wr32(40, kDataBytes);
-
-    double phase = 0.0;
     constexpr double kTwoPiD = 6.28318530717958647692;
-    for (uint32_t i = 0; i < kSamples; ++i) {
-        double t = static_cast<double>(i) / static_cast<double>(kSr);
-        double u = static_cast<double>(i) / static_cast<double>(kSamples);
-        // Warm rising droplet pitch 470 Hz -> 710 Hz + soft fast attack / silky 6.8ms decay
-        double freq = 470.0 + 240.0 * u;
-        phase += kTwoPiD * freq / static_cast<double>(kSr);
-        double attack = std::min(1.0, t / 0.0016);
-        double decay  = std::exp(-t / 0.0068);
-        double tail   = (i > kSamples - 120) ? (static_cast<double>(kSamples - i) / 120.0) : 1.0;
-        double wave   = std::sin(phase) + 0.18 * std::sin(phase * 2.0);
-        double sample = wave * attack * decay * tail * 0.48; // Clear, warm -6.4 dBFS feedback level
-        int16_t pcm   = static_cast<int16_t>(std::clamp(sample * 32767.0, -32767.0, 32767.0));
-        wr16(44 + i * 2, static_cast<uint16_t>(pcm));
+
+    {
+        constexpr uint32_t kSamples = 1344; // 28 ms
+        volPopPcm_.resize(kSamples);
+        double phase = 0.0;
+        for (uint32_t i = 0; i < kSamples; ++i) {
+            double t = static_cast<double>(i) / static_cast<double>(kSr);
+            double u = static_cast<double>(i) / static_cast<double>(kSamples);
+            double freq = 470.0 + 240.0 * u;
+            phase += kTwoPiD * freq / static_cast<double>(kSr);
+            double attack = std::min(1.0, t / 0.0016);
+            double decay  = std::exp(-t / 0.0068);
+            double tail   = (i > kSamples - 120) ? (static_cast<double>(kSamples - i) / 120.0) : 1.0;
+            double wave   = std::sin(phase) + 0.18 * std::sin(phase * 2.0);
+            volPopPcm_[i] = static_cast<float>(std::clamp(wave * attack * decay * tail * 0.48, -0.95, 0.95));
+        }
     }
 
-    // Unified Klara Organic Wooden-Droplet Sound Family (all 3 cues share volPopWav_'s exact timbre & perceived loudness!):
-    //   Volume Step: single crisp wooden droplet  (470 -> 710 Hz, 28 ms)
-    //   ON / Unmute: double rising wooden droplet (470->550 Hz  ->  620->740 Hz, gentle -7 dB matched loudness)
-    //   OFF / Mute:  double falling deep droplet  (490->445 Hz  ->  365->320 Hz, same downward B4->E4 feel, matched loudness)
-    auto synthDropletPair = [&](std::vector<uint8_t>& dst,
+    auto synthDropletPair = [&](std::vector<float>& dst,
                                 double f1Start, double f1End, uint32_t ms1, double dec1, double amp1,
                                 uint32_t msGap,
                                 double f2Start, double f2End, uint32_t ms2, double dec2, double amp2,
                                 double harm2) {
-        constexpr uint32_t kCueSr = 48000;
-        const uint32_t n1   = (kCueSr * ms1) / 1000;
-        const uint32_t nGap = (kCueSr * msGap) / 1000;
-        const uint32_t n2   = (kCueSr * ms2) / 1000;
+        const uint32_t n1   = (kSr * ms1) / 1000;
+        const uint32_t nGap = (kSr * msGap) / 1000;
+        const uint32_t n2   = (kSr * ms2) / 1000;
         const uint32_t kTot = n1 + nGap + n2;
-        const uint32_t kBytes = kTot * 2;
-        dst.resize(44 + kBytes);
-        auto w32 = [&](size_t off, uint32_t v) {
-            dst[off] = static_cast<uint8_t>(v & 0xFF); dst[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
-            dst[off + 2] = static_cast<uint8_t>((v >> 16) & 0xFF); dst[off + 3] = static_cast<uint8_t>((v >> 24) & 0xFF);
-        };
-        auto w16 = [&](size_t off, uint16_t v) {
-            dst[off] = static_cast<uint8_t>(v & 0xFF); dst[off + 1] = static_cast<uint8_t>((v >> 8) & 0xFF);
-        };
-        std::memcpy(dst.data(), "RIFF", 4);
-        w32(4, 36 + kBytes);
-        std::memcpy(dst.data() + 8, "WAVEfmt ", 8);
-        w32(16, 16); w16(20, 1); w16(22, 1);
-        w32(24, kCueSr); w32(28, kCueSr * 2); w16(32, 2); w16(34, 16);
-        std::memcpy(dst.data() + 36, "data", 4);
-        w32(40, kBytes);
+        dst.assign(kTot, 0.0f);
 
         double ph1 = 0.0, ph2 = 0.0;
         for (uint32_t i = 0; i < kTot; ++i) {
             double sig = 0.0;
             if (i < n1) {
-                const double t = static_cast<double>(i) / static_cast<double>(kCueSr);
+                const double t = static_cast<double>(i) / static_cast<double>(kSr);
                 const double u = static_cast<double>(i) / static_cast<double>(n1);
                 const double freq = f1Start + (f1End - f1Start) * u;
-                ph1 += kTwoPiD * freq / static_cast<double>(kCueSr);
+                ph1 += kTwoPiD * freq / static_cast<double>(kSr);
                 const double atk  = std::min(1.0, t / 0.0028);
                 const double dec  = std::exp(-t / dec1);
                 const double tail = (i > n1 - 180) ? (static_cast<double>(n1 - i) / 180.0) : 1.0;
@@ -9773,47 +10147,233 @@ void TrayApp::initVolumePopWav() {
                 sig = wave * atk * dec * tail * amp1;
             } else if (i >= n1 + nGap) {
                 const uint32_t loc = i - (n1 + nGap);
-                const double t = static_cast<double>(loc) / static_cast<double>(kCueSr);
+                const double t = static_cast<double>(loc) / static_cast<double>(kSr);
                 const double u = static_cast<double>(loc) / static_cast<double>(n2);
                 const double freq = f2Start + (f2End - f2Start) * u;
-                ph2 += kTwoPiD * freq / static_cast<double>(kCueSr);
+                ph2 += kTwoPiD * freq / static_cast<double>(kSr);
                 const double atk  = std::min(1.0, t / 0.0028);
                 const double dec  = std::exp(-t / dec2);
                 const double tail = (loc > n2 - 240) ? (static_cast<double>(n2 - loc) / 240.0) : 1.0;
                 const double wave = std::sin(ph2) + harm2 * std::sin(ph2 * 2.0);
                 sig = wave * atk * dec * tail * amp2;
             }
-            int16_t pcm = static_cast<int16_t>(std::clamp(sig * 32767.0, -32767.0, 32767.0));
-            w16(44 + i * 2, static_cast<uint16_t>(pcm));
+            dst[i] = static_cast<float>(std::clamp(sig, -0.95, 0.95));
         }
     };
-    // Loudness-matched to volPopWav_ (perceived equal loudness, zero harshness!)
-    synthDropletPair(cueHighWav_, 470.0, 550.0, 42, 0.014, 0.22, 18, 620.0, 740.0, 72, 0.022, 0.25, 0.14); // ON / Unmute
-    synthDropletPair(cueLowWav_,  490.0, 445.0, 46, 0.016, 0.24, 20, 365.0, 320.0, 82, 0.026, 0.27, 0.10); // OFF / Mute
+    synthDropletPair(cueHighPcm_, 470.0, 550.0, 42, 0.014, 0.22, 18, 620.0, 740.0, 72, 0.022, 0.25, 0.14); // ON / Unmute
+    synthDropletPair(cueLowPcm_,  490.0, 445.0, 46, 0.016, 0.24, 20, 365.0, 320.0, 82, 0.026, 0.27, 0.10); // OFF / Mute
 
-    // Start single lightweight idle worker thread so PlaySoundW NEVER blocks the UI thread during volume dragging or hotkeys!
+    // Native Shared-Mode WASAPI Cue Player Thread:
+    // Replaces legacy WinMM waveOut (which swallowed 28ms droplets during USB DAC wake-up & truncated mic chime tails!).
+    // Keeps stream warm for 1.5s across rapid volume ticks/toggles (0% cutoff, <10ms response), then auto-releases to 0% CPU!
     if (!volPopThread_.joinable()) {
         volPopStop_ = false;
-        volPopPending_ = false;
+        volPopSeq_ = 0;
         volPopTone_ = 0;
         volPopThread_ = std::thread([this]() {
+            HRESULT hrCo = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            IMMDeviceEnumerator* enumerator = nullptr;
+            CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
+                             __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
+
+            IAudioClient* client = nullptr;
+            IAudioRenderClient* renderClient = nullptr;
+            UINT32 bufFrames = 0;
+            std::wstring activeDevId;
+
+            auto closeStream = [&]() {
+                if (client) {
+                    client->Stop();
+                }
+                if (renderClient) { renderClient->Release(); renderClient = nullptr; }
+                if (client) { client->Release(); client = nullptr; }
+                bufFrames = 0;
+                activeDevId.clear();
+            };
+
+            auto queryDefaultRenderId = [&](IMMDevice** outDev) -> std::wstring {
+                if (outDev) *outDev = nullptr;
+                if (!enumerator) return {};
+                IMMDevice* dev = nullptr;
+                if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &dev)) || !dev) return {};
+                LPWSTR idW = nullptr;
+                std::wstring id;
+                if (SUCCEEDED(dev->GetId(&idW)) && idW) {
+                    id = idW;
+                    CoTaskMemFree(idW);
+                }
+                if (outDev) *outDev = dev;
+                else dev->Release();
+                return id;
+            };
+
+            // Returns true if stream is ready; sets outWasCold=true when freshly opened (adds 20ms DAC wake-up silence)
+            auto ensureStream = [&](bool& outWasCold) -> bool {
+                outWasCold = false;
+                IMMDevice* dev = nullptr;
+                std::wstring curId = queryDefaultRenderId(&dev);
+                if (!dev || curId.empty()) {
+                    if (dev) dev->Release();
+                    closeStream();
+                    return false;
+                }
+                if (client && renderClient && curId == activeDevId) {
+                    dev->Release();
+                    return true;
+                }
+                closeStream();
+
+                HRESULT hr = dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
+                dev->Release();
+                if (FAILED(hr) || !client) {
+                    closeStream();
+                    return false;
+                }
+
+                WAVEFORMATEXTENSIBLE wf{};
+                wf.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+                wf.Format.nChannels = 2;
+                wf.Format.nSamplesPerSec = kSr;
+                wf.Format.wBitsPerSample = 32;
+                wf.Format.nBlockAlign = 8;
+                wf.Format.nAvgBytesPerSec = kSr * 8;
+                wf.Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
+                wf.Samples.wValidBitsPerSample = 32;
+                wf.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+                wf.SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
+
+                const DWORD flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+                hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 450000 /* 45ms */, 0,
+                                        reinterpret_cast<WAVEFORMATEX*>(&wf), nullptr);
+                if (FAILED(hr)) {
+                    closeStream();
+                    return false;
+                }
+                if (FAILED(client->GetBufferSize(&bufFrames)) || bufFrames == 0 ||
+                    FAILED(client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&renderClient))) || !renderClient) {
+                    closeStream();
+                    return false;
+                }
+
+                // Pre-fill initial buffer with pure silence before Start() so USB DACs wake up with zero click
+                BYTE* initData = nullptr;
+                if (SUCCEEDED(renderClient->GetBuffer(bufFrames, &initData)) && initData) {
+                    renderClient->ReleaseBuffer(bufFrames, AUDCLNT_BUFFERFLAGS_SILENT);
+                }
+                if (FAILED(client->Start())) {
+                    closeStream();
+                    return false;
+                }
+
+                activeDevId = std::move(curId);
+                outWasCold = true;
+                return true;
+            };
+
+            uint64_t seenSeq = 0;
+            const std::vector<float>* curPcm = nullptr;
+            size_t curPos = 0;
+            size_t leadSilence = 0;
+            float fadeOutGain = 0.0f;
+            float fadeOutSample = 0.0f;
+            ULONGLONG lastCueTick = 0;
+
             for (;;) {
-                int tone = 0;
+                if (!client) {
+                    // Completely idle -> block on condition variable (0.00% CPU, 0 open audio streams!)
+                    std::unique_lock<std::mutex> lk(volPopMutex_);
+                    volPopCv_.wait(lk, [this, seenSeq]() { return volPopStop_ || volPopSeq_ != seenSeq; });
+                    if (volPopStop_) break;
+                }
+
+                // Check for stop or newly triggered cue
+                bool gotNewCue = false;
+                int newTone = 0;
+                {
+                    std::lock_guard<std::mutex> lk(volPopMutex_);
+                    if (volPopStop_) break;
+                    if (volPopSeq_ != seenSeq) {
+                        seenSeq = volPopSeq_;
+                        newTone = volPopTone_;
+                        gotNewCue = true;
+                    }
+                }
+
+                if (gotNewCue) {
+                    bool wasCold = false;
+                    if (ensureStream(wasCold)) {
+                        const std::vector<float>* nextPcm = &volPopPcm_;
+                        if (newTone == 1 && !cueHighPcm_.empty()) nextPcm = &cueHighPcm_;
+                        else if (newTone == 2 && !cueLowPcm_.empty()) nextPcm = &cueLowPcm_;
+
+                        if (curPcm && curPos < curPcm->size()) {
+                            fadeOutSample = (*curPcm)[curPos];
+                            fadeOutGain = 1.0f;
+                        }
+                        curPcm = nextPcm;
+                        curPos = 0;
+                        // Give cold USB DAC (Focusrite / GS5) 22ms silent wake-up headroom so sample 0 is NEVER swallowed!
+                        leadSilence = wasCold ? 1056u : 0u;
+                        lastCueTick = GetTickCount64();
+                    }
+                }
+
+                if (!client || !renderClient) continue;
+
+                // Keep stream warm for 1.5s after last cue finishes so full hardware tail drains + rapid ticks stay <10ms!
+                const bool cueActive = (curPcm && (leadSilence > 0 || curPos < curPcm->size()));
+                if (!cueActive && (GetTickCount64() - lastCueTick >= 1500)) {
+                    closeStream();
+                    curPcm = nullptr;
+                    curPos = 0;
+                    continue;
+                }
+
+                UINT32 padding = 0;
+                HRESULT hrPad = client->GetCurrentPadding(&padding);
+                if (FAILED(hrPad)) {
+                    closeStream();
+                    curPcm = nullptr;
+                    continue;
+                }
+                const UINT32 avail = (bufFrames > padding) ? (bufFrames - padding) : 0;
+                if (avail > 0) {
+                    BYTE* raw = nullptr;
+                    if (SUCCEEDED(renderClient->GetBuffer(avail, &raw)) && raw) {
+                        auto* out = reinterpret_cast<float*>(raw);
+                        for (UINT32 i = 0; i < avail; ++i) {
+                            float s = 0.0f;
+                            if (leadSilence > 0) {
+                                --leadSilence;
+                            } else if (curPcm && curPos < curPcm->size()) {
+                                s = (*curPcm)[curPos++];
+                                if (curPos >= curPcm->size()) {
+                                    lastCueTick = GetTickCount64();
+                                }
+                            }
+                            if (fadeOutGain > 0.001f) {
+                                s += fadeOutSample * fadeOutGain;
+                                fadeOutGain = std::max(0.0f, fadeOutGain - (1.0f / 96.0f)); // 2ms click-free preemption
+                            }
+                            out[i * 2]     = s;
+                            out[i * 2 + 1] = s;
+                        }
+                        renderClient->ReleaseBuffer(avail, 0);
+                    }
+                }
+
+                // Wait up to 6ms or wake instantly when a new cue or shutdown arrives
                 {
                     std::unique_lock<std::mutex> lk(volPopMutex_);
-                    volPopCv_.wait(lk, [this]() { return volPopStop_ || volPopPending_; });
+                    volPopCv_.wait_for(lk, std::chrono::milliseconds(6),
+                                       [this, seenSeq]() { return volPopStop_ || volPopSeq_ != seenSeq; });
                     if (volPopStop_) break;
-                    volPopPending_ = false;
-                    tone = volPopTone_;
-                }
-                const std::vector<uint8_t>* wav = &volPopWav_;
-                if (tone == 1 && !cueHighWav_.empty()) wav = &cueHighWav_;
-                else if (tone == 2 && !cueLowWav_.empty()) wav = &cueLowWav_;
-                if (!wav->empty()) {
-                    PlaySoundW(reinterpret_cast<LPCWSTR>(wav->data()), nullptr,
-                               SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
                 }
             }
+
+            closeStream();
+            if (enumerator) enumerator->Release();
+            if (SUCCEEDED(hrCo)) CoUninitialize();
         });
     }
 }
@@ -9824,7 +10384,6 @@ void TrayApp::shutdownVolumePopWorker() {
         {
             std::lock_guard<std::mutex> lk(volPopMutex_);
             volPopStop_ = true;
-            volPopPending_ = false;
         }
         volPopCv_.notify_one();
         volPopThread_.join();
@@ -9832,13 +10391,13 @@ void TrayApp::shutdownVolumePopWorker() {
 }
 
 void TrayApp::playVolumePop() {
-    if (sysVolMuted_ || sysVolPct_ <= 0 || volPopWav_.empty()) return;
+    if (sysVolMuted_ || sysVolPct_ <= 0 || volPopPcm_.empty()) return;
     lastVolPopTick_ = GetTickCount64();
     lastVolPopPct_ = sysVolPct_;
     {
         std::lock_guard<std::mutex> lk(volPopMutex_);
         volPopTone_ = 0;
-        volPopPending_ = true;
+        ++volPopSeq_;
     }
     volPopCv_.notify_one();
 }
@@ -9848,7 +10407,7 @@ void TrayApp::playCueSound(bool highTone) {
     {
         std::lock_guard<std::mutex> lk(volPopMutex_);
         volPopTone_ = highTone ? 1 : 2;
-        volPopPending_ = true;
+        ++volPopSeq_;
     }
     volPopCv_.notify_one();
 }
@@ -10186,6 +10745,19 @@ void TrayApp::startMainWindowFadeIn() {
 
 void TrayApp::hideToTray() {
     hideToTrayPending_ = false;
+    router_.stopAuditionRecord();
+    router_.stopAuditionPlayback();
+    router_.cancelNoiseSampleRecord();
+    if (auditionTempRouter_) {
+        router_.stop();
+        auditionTempRouter_ = false;
+        auditionForcedMonitor_ = false;
+    } else if (auditionForcedMonitor_) {
+        if (!config_.monitorEnabled && router_.isRunning()) {
+            router_.updateMonitor(false, config_.monitorDeviceId);
+        }
+        auditionForcedMonitor_ = false;
+    }
     finishMainWindowFadeIn();
     KillTimer(hwnd_, TIMER_POST_SHOW_SYNC);
     quickFlyout_.hideImmediate();
@@ -10423,13 +10995,22 @@ void TrayApp::addOrUpdateTrayIcon() {
     const int smallSz = std::clamp(static_cast<int>(std::round(32.0f * uiScale_)), 32, 64);
     HICON newIcon = buildStatusIcon(vis, sysMicMuted_, smallSz);
     HICON newBigIcon = buildStatusIcon(vis, sysMicMuted_, 128);
-    if (currentIcon_) DestroyIcon(currentIcon_);
-    if (currentBigIcon_) DestroyIcon(currentBigIcon_);
+    HICON oldIcon = currentIcon_;
+    HICON oldBigIcon = currentBigIcon_;
     currentIcon_ = newIcon;
     currentBigIcon_ = newBigIcon;
 
-    SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(currentIcon_));
-    SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(currentBigIcon_));
+    // Update both window icons AND class icons BEFORE destroying old HICON handles (prevents Win11 Taskbar stale cache)
+    if (hwnd_) {
+        BOOL darkMode = config_.darkTheme ? TRUE : FALSE;
+        DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
+        SetClassLongPtrW(hwnd_, GCLP_HICONSM, reinterpret_cast<LONG_PTR>(currentIcon_));
+        SetClassLongPtrW(hwnd_, GCLP_HICON, reinterpret_cast<LONG_PTR>(currentBigIcon_));
+        SendMessageW(hwnd_, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(currentIcon_));
+        SendMessageW(hwnd_, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(currentBigIcon_));
+    }
+    if (oldIcon) DestroyIcon(oldIcon);
+    if (oldBigIcon) DestroyIcon(oldBigIcon);
 
     nid_.cbSize = sizeof(nid_);
     nid_.hWnd = hwnd_;
@@ -10653,11 +11234,22 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                 }
             } else if (wParam == TIMER_AUDIO_DEV_CHANGED) {
                 KillTimer(hwnd_, TIMER_AUDIO_DEV_CHANGED);
-                // If triggered by our own QuickFlyout instant switch within 1s, skip redundant blocking COM/registry re-scan
-                // so the 100Hz sliding highlight & volume spring animation stay 100% butter-smooth!
-                if (GetTickCount64() - lastSelfOutputSwitchTick_ < 1000) {
-                    releaseCachedEndpointVolume();
-                    return 0;
+                // If triggered by our own QuickFlyout/Dropdown switch within 1s, verify the REAL OS default device first:
+                // ONLY skip full refresh when Windows confirmed our exact targetOutputFullId_ (NEVER swallow a real power-off/unplug!).
+                if (GetTickCount64() - lastSelfOutputSwitchTick_ < 1000 && !targetOutputFullId_.empty()) {
+                    auto liveEps = KlaraApoInstaller::enumerateRenderEndpoints();
+                    std::wstring liveDefId;
+                    for (const auto& ep : liveEps) {
+                        if (ep.isDefault && !WasapiRouter::isVirtualAudioDeviceName(ep.friendlyName)) {
+                            liveDefId = ep.fullId;
+                            break;
+                        }
+                    }
+                    if (liveDefId == targetOutputFullId_) {
+                        apoEndpoints_ = std::move(liveEps);
+                        releaseCachedEndpointVolume();
+                        return 0;
+                    }
                 }
                 releaseCachedEndpointVolume();
                 releaseCachedMicEndpointVolume();
@@ -10689,7 +11281,7 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                         std::wstring err;
                         if (router_.start(config_.captureDeviceId, config_.renderDeviceId,
                                           config_.monitorEnabled, config_.monitorDeviceId,
-                                          config_.inputChannelMode, config_.language == AppLang::EnUS, err)) {
+                                          config_.inputChannelMode, config_.language, err)) {
                             lastErrorText_.clear();
                             addOrUpdateTrayIcon();
                         } else if (++micBootRetryCount_ < 5) {
@@ -10740,6 +11332,7 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     config_.darkTheme = !config_.darkTheme;
                     themeDirty_ = true; saveConfig();
                     addOrUpdateTrayIcon();
+                    if (quickFlyout_.isVisible()) quickFlyout_.updateSnapshot(buildFlyoutSnapshot());
                     break;
                 case IDM_SWITCH_LANG: {
                     int next = (static_cast<int>(config_.language) + 1) % 5;
@@ -10772,7 +11365,7 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
                     // Force-restore raw original audio (bypass EQ) unconditionally whenever user exits Klara!
                     {
                         std::wstring bypassErr;
-                        eqEngine_.applyBypass(config_.language == AppLang::EnUS, bypassErr, true);
+                        eqEngine_.applyBypass(config_.language, bypassErr, true);
                     }
                     router_.stop();
                     unregisterGlobalHotkeys();
@@ -10814,7 +11407,7 @@ LRESULT TrayApp::wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         case WM_ENDSESSION:
             if (wParam) {
                 std::wstring bypassErr;
-                eqEngine_.applyBypass(config_.language == AppLang::EnUS, bypassErr, true);
+                eqEngine_.applyBypass(config_.language, bypassErr, true);
                 router_.stop();
             }
             return 0;

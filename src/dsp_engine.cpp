@@ -49,6 +49,7 @@ DspEngine::DspEngine() {
     stageBufA_.reserve(2048);
     stageBufB_.reserve(2048);
     rawPreGainBuf_.reserve(2048);
+    hybridDfBuf_.reserve(2048);
 
     reset();
 }
@@ -66,11 +67,27 @@ void DspEngine::warmupEngine() {
     // never experience a 150-300ms cold-start hiccup on the very first spoken word!
     const bool aiOn = params_.aiDenoiseEnabled.load(std::memory_order_relaxed);
     const auto engine = static_cast<AiDenoiseEngine>(params_.aiEngine.load(std::memory_order_relaxed));
-    if (aiOn && engine == AiDenoiseEngine::DeepFilterNet3 && !dfInitAttempted_) {
+    const bool needsDf = (engine == AiDenoiseEngine::DeepFilterNet3 || engine == AiDenoiseEngine::KlaraHybrid);
+    if (aiOn && needsDf && !dfInitAttempted_) {
         dfInitAttempted_ = true;
         deepFilter_.init(kSampleRate);
         telemetry_.deepFilterActive.store(deepFilter_.isLoaded(), std::memory_order_relaxed);
     }
+}
+
+int DspEngine::getAuditionLatencySamples() const {
+    int lat = 0;
+    const bool aiOn = params_.aiDenoiseEnabled.load(std::memory_order_relaxed);
+    if (aiOn) {
+        // Empirically verified under timeBeginPeriod(1): BOTH DF3 LADSPA and RNNoise total = 960 samples (20.00 ms)
+        lat += kHybridLatencySamples;
+    }
+    const float dr = params_.dereverbAmount.load(std::memory_order_relaxed);
+    const bool cn = customNoiseEnabled_.load(std::memory_order_relaxed);
+    if (dr > 0.01f || cn) {
+        lat += (kDrFftSize - kDrHopSize); // 768 samples (16ms) STFT overlap-add delay
+    }
+    return lat;
 }
 
 void DspEngine::releaseHeavyResources() {
@@ -118,6 +135,12 @@ void DspEngine::reset() {
     clickGainSmooth_ = 1.0f;
     autoLevelEnv_ = 0.06f;
     autoLevelGain_ = 1.0f;
+    hybridNoiseFloor_ = 0.0015f;
+    hybridSpeechEnv_ = 0.05f;
+    hybridUseRnn_ = false;
+    hybridSwitchHold_ = 0;
+    hybridCrossfade_ = 0.0f;
+    customNoiseGainSmooth_.fill(1.0f);
     telemetry_.silenceSleeping.store(false, std::memory_order_relaxed);
     telemetry_.gameEcoActive.store(false, std::memory_order_relaxed);
 
@@ -227,7 +250,102 @@ void DspEngine::fftRadix2(std::array<std::complex<float>, kDrFftSize>& data, boo
     }
 }
 
-void DspEngine::processDereverbFrame(float amount) {
+NoiseProfileInfo DspEngine::learnNoiseProfileFromPcm(const std::vector<float>& monoPcm) {
+    NoiseProfileInfo info{};
+    if (monoPcm.size() < static_cast<size_t>(kDrFftSize * 2)) {
+        return info;
+    }
+
+    // Pause active spectral subtraction while writing power bins to avoid audio-thread tear
+    const bool wasEnabled = customNoiseEnabled_.exchange(false, std::memory_order_acq_rel);
+    (void)wasEnabled;
+
+    std::array<double, kDrBins> sumPower{};
+    double sumSq = 0.0;
+    int frames = 0;
+
+    for (size_t pos = 0; pos + static_cast<size_t>(kDrFftSize) <= monoPcm.size(); pos += static_cast<size_t>(kDrHopSize)) {
+        std::array<std::complex<float>, kDrFftSize> spec{};
+        for (int i = 0; i < kDrFftSize; ++i) {
+            float s = monoPcm[pos + static_cast<size_t>(i)];
+            sumSq += static_cast<double>(s) * static_cast<double>(s);
+            spec[i] = std::complex<float>(s * drWindow_[i], 0.0f);
+        }
+        fftRadix2(spec, false);
+        for (int k = 0; k < kDrBins; ++k) {
+            sumPower[k] += static_cast<double>(std::norm(spec[k]));
+        }
+        ++frames;
+    }
+    if (frames <= 0) return info;
+
+    double rms = std::sqrt(sumSq / std::max(1.0, static_cast<double>(frames) * static_cast<double>(kDrFftSize)));
+    float floorDb = 20.0f * std::log10(static_cast<float>(rms) + 1e-6f);
+    floorDb = clampf(floorDb, -84.0f, -6.0f);
+
+    int peakBin = 1;
+    double peakPow = -1.0;
+    for (int k = 0; k < kDrBins; ++k) {
+        double avgP = sumPower[k] / static_cast<double>(frames);
+        customNoisePower_[k] = static_cast<float>(avgP);
+        // Dominant audible environmental peak (46 Hz .. 12 kHz)
+        if (k >= 1 && k <= 256 && avgP > peakPow) {
+            peakPow = avgP;
+            peakBin = k;
+        }
+    }
+    customNoiseGainSmooth_.fill(1.0f);
+
+    float domHz = static_cast<float>(peakBin) * (static_cast<float>(kSampleRate) / static_cast<float>(kDrFftSize));
+    // Smart adaptive recommendation: keep voices natural in quiet rooms, push stronger only for heavy roadwork/AC/fan
+    float recAi = 0.62f;
+    if (floorDb < -54.0f) recAi = 0.45f;
+    else if (floorDb < -44.0f) recAi = 0.60f;
+    else if (floorDb < -34.0f) recAi = 0.75f;
+    else recAi = 0.85f;
+
+    customNoiseFloorDb_.store(floorDb, std::memory_order_relaxed);
+    customNoiseDomHz_.store(domHz, std::memory_order_relaxed);
+    customNoiseRecAi_.store(recAi, std::memory_order_relaxed);
+    customNoiseHasProfile_.store(true, std::memory_order_release);
+    customNoiseEnabled_.store(true, std::memory_order_release);
+
+    info.hasProfile = true;
+    info.active = true;
+    info.floorDb = floorDb;
+    info.dominantHz = domHz;
+    info.recommendedAi = recAi;
+    return info;
+}
+
+void DspEngine::setCustomNoiseProfileEnabled(bool enabled) {
+    if (!customNoiseHasProfile_.load(std::memory_order_acquire)) {
+        customNoiseEnabled_.store(false, std::memory_order_release);
+        return;
+    }
+    customNoiseEnabled_.store(enabled, std::memory_order_release);
+}
+
+void DspEngine::clearNoiseProfile() {
+    customNoiseEnabled_.store(false, std::memory_order_release);
+    customNoiseHasProfile_.store(false, std::memory_order_release);
+    customNoisePower_.fill(0.0f);
+    customNoiseGainSmooth_.fill(1.0f);
+    customNoiseFloorDb_.store(-72.0f, std::memory_order_relaxed);
+    customNoiseDomHz_.store(0.0f, std::memory_order_relaxed);
+}
+
+NoiseProfileInfo DspEngine::getNoiseProfileInfo() const {
+    NoiseProfileInfo info{};
+    info.hasProfile = customNoiseHasProfile_.load(std::memory_order_acquire);
+    info.active = info.hasProfile && customNoiseEnabled_.load(std::memory_order_acquire);
+    info.floorDb = customNoiseFloorDb_.load(std::memory_order_relaxed);
+    info.dominantHz = customNoiseDomHz_.load(std::memory_order_relaxed);
+    info.recommendedAi = customNoiseRecAi_.load(std::memory_order_relaxed);
+    return info;
+}
+
+void DspEngine::processDereverbFrame(float amount, bool applyNoiseProfile) {
     std::array<std::complex<float>, kDrFftSize> spec{};
     for (int i = 0; i < kDrFftSize; ++i) {
         spec[i] = std::complex<float>(drInRing_[i] * drWindow_[i], 0.0f);
@@ -235,63 +353,85 @@ void DspEngine::processDereverbFrame(float amount) {
 
     fftRadix2(spec, false);
 
-    // Upgraded Empty-Room Multi-Band Long-Window De-Reverb (1024-FFT / 256-hop = 5.33ms, 46.9 Hz bins, 4 taps up to ~300ms!)
-    // Targets hollow hard-wall living-room resonances (140-2200 Hz) & inter-syllable late tails while preserving crisp direct speech.
+    const bool doDereverb = (amount > 0.01f);
     const float revAlpha = 0.28f + amount * 0.50f;
     const float overSub  = 1.05f + amount * 1.75f;
-    const float minGain  = 0.26f - amount * 0.21f; // 0.26 .. 0.05 (-11.7..-26 dB effective empty-room tail suppression)
-    const int earlyTap   = (drHistIdx_ + kDrDelayFrames - 5)  % kDrDelayFrames; // ~27ms early wall slapback
-    const int midTap     = (drHistIdx_ + kDrDelayFrames - 14) % kDrDelayFrames; // ~75ms mid-room reflection
-    const int tailTap    = (drHistIdx_ + kDrDelayFrames - 29) % kDrDelayFrames; // ~155ms empty living-room ring
-    // drHistIdx_ itself holds ~298ms long bare-room late tail!
+    const float minGain  = 0.26f - amount * 0.21f;
+    const int earlyTap   = (drHistIdx_ + kDrDelayFrames - 5)  % kDrDelayFrames;
+    const int midTap     = (drHistIdx_ + kDrDelayFrames - 14) % kDrDelayFrames;
+    const int tailTap    = (drHistIdx_ + kDrDelayFrames - 29) % kDrDelayFrames;
 
     std::array<float, kDrBins> rawGain{};
+    std::array<float, kDrBins> rawNoiseGain{};
     for (int k = 0; k < kDrBins; ++k) {
         float curP = std::norm(spec[k]);
-        float longTailP = drPowerHist_[drHistIdx_][k]; // ~298ms bare-room late tail
-        float refP = 0.18f * drPowerHist_[earlyTap][k] +
-                     0.34f * drPowerHist_[midTap][k] +
-                     0.30f * drPowerHist_[tailTap][k] +
-                     0.18f * longTailP;
-        drPowerHist_[drHistIdx_][k] = curP;
+        if (doDereverb) {
+            float longTailP = drPowerHist_[drHistIdx_][k];
+            float refP = 0.18f * drPowerHist_[earlyTap][k] +
+                         0.34f * drPowerHist_[midTap][k] +
+                         0.30f * drPowerHist_[tailTap][k] +
+                         0.18f * longTailP;
+            drPowerHist_[drHistIdx_][k] = curP;
 
-        // Hard-wall living-room frequency-dependent RT60 curve:
-        // Low-mid boom (140-450 Hz) & boxy "bathroom" resonance (450-2200 Hz) ring longest; keep >5.5 kHz air natural!
-        float bandGamma = 0.89f + amount * 0.03f;
-        if (k >= 3 && k <= 10)      bandGamma = 0.945f + amount * 0.028f; // hollow low-mid boom
-        else if (k > 10 && k <= 47) bandGamma = 0.938f + amount * 0.032f; // bare-room boxy resonance
-        else if (k > 117)           bandGamma = 0.80f + amount * 0.03f;   // preserve vocal air & crispness
+            float bandGamma = 0.89f + amount * 0.03f;
+            if (k >= 3 && k <= 10)      bandGamma = 0.945f + amount * 0.028f;
+            else if (k > 10 && k <= 47) bandGamma = 0.938f + amount * 0.032f;
+            else if (k > 117)           bandGamma = 0.80f + amount * 0.03f;
 
-        drLateRev_[k] = std::max(bandGamma * drLateRev_[k], revAlpha * refP);
+            drLateRev_[k] = std::max(bandGamma * drLateRev_[k], revAlpha * refP);
 
-        // Dual-direction Onset Preservation + Inter-Syllable Decay Tail Boost:
-        // - Rising direct voice onset (riseRatio > 1.08) -> protect crisp attack cleanly
-        // - Falling post-word tail (riseRatio < 0.85)    -> boost late-reverb suppression by +35% to cut trailing echo!
-        const float riseRatio = curP / (drPrevCurP_[k] + 1e-8f);
-        drPrevCurP_[k] = 0.68f * drPrevCurP_[k] + 0.32f * curP;
-        const float onsetBlend = clampf((riseRatio - 1.08f) * 1.45f, 0.0f, 1.0f);
-        const float decayBoost = clampf((0.88f - riseRatio) * 1.6f, 0.0f, 1.0f);
-        const float effOverSub = overSub * (1.0f - 0.62f * onsetBlend + 0.38f * decayBoost);
+            const float riseRatio = curP / (drPrevCurP_[k] + 1e-8f);
+            drPrevCurP_[k] = 0.68f * drPrevCurP_[k] + 0.32f * curP;
+            const float onsetBlend = clampf((riseRatio - 1.08f) * 1.45f, 0.0f, 1.0f);
+            const float decayBoost = clampf((0.88f - riseRatio) * 1.6f, 0.0f, 1.0f);
+            const float effOverSub = overSub * (1.0f - 0.62f * onsetBlend + 0.38f * decayBoost);
 
-        float cleanP = std::max(0.0f, curP - effOverSub * drLateRev_[k]);
-        float targetGain = cleanP / (curP + 1e-7f);
-        rawGain[k] = std::sqrt(clampf(targetGain, minGain * minGain, 1.0f));
+            float cleanP = std::max(0.0f, curP - effOverSub * drLateRev_[k]);
+            float targetGain = cleanP / (curP + 1e-7f);
+            rawGain[k] = std::sqrt(clampf(targetGain, minGain * minGain, 1.0f));
+        } else {
+            rawGain[k] = 1.0f;
+        }
+
+        if (applyNoiseProfile) {
+            // Smooth Wiener spectral suppression against learned 4s environmental noise fingerprint
+            // Extra-firm on sub-250Hz structural/roadwork rumble (k <= 5), gentle above 4kHz to keep speech natural
+            const float nOverSub = (k <= 5) ? 2.45f : ((k <= 85) ? 1.85f : 1.45f);
+            const float nFloor = (k <= 5) ? 0.06f : 0.12f;
+            float nClean = std::max(0.0f, curP - nOverSub * customNoisePower_[k]);
+            float nRatio = nClean / (curP + 1e-8f);
+            rawNoiseGain[k] = std::sqrt(clampf(nRatio, nFloor * nFloor, 1.0f));
+        } else {
+            rawNoiseGain[k] = 1.0f;
+        }
     }
-    drHistIdx_ = (drHistIdx_ + 1) % kDrDelayFrames;
+    if (doDereverb) {
+        drHistIdx_ = (drHistIdx_ + 1) % kDrDelayFrames;
+    }
 
     for (int k = 0; k < kDrBins; ++k) {
-        float freqSmooth = rawGain[k];
-        if (k > 0 && k < kDrBins - 1) {
-            freqSmooth = 0.22f * rawGain[k - 1] + 0.56f * rawGain[k] + 0.22f * rawGain[k + 1];
+        float finalGain = 1.0f;
+        if (doDereverb) {
+            float freqSmooth = rawGain[k];
+            if (k > 0 && k < kDrBins - 1) {
+                freqSmooth = 0.22f * rawGain[k - 1] + 0.56f * rawGain[k] + 0.22f * rawGain[k + 1];
+            }
+            const float smoothCoeff = (freqSmooth > drPrevGain_[k]) ? 0.44f : 0.66f;
+            float smoothed = smoothCoeff * drPrevGain_[k] + (1.0f - smoothCoeff) * freqSmooth;
+            drPrevGain_[k] = smoothed;
+            const float wetBlend = std::pow(amount, 0.65f);
+            finalGain *= (1.0f - wetBlend) + wetBlend * smoothed;
         }
-        // Asymmetric temporal smoothing: instant open on direct speech, clean tight close on room tail
-        const float smoothCoeff = (freqSmooth > drPrevGain_[k]) ? 0.44f : 0.66f;
-        float smoothed = smoothCoeff * drPrevGain_[k] + (1.0f - smoothCoeff) * freqSmooth;
-        drPrevGain_[k] = smoothed;
-
-        // Perceptual strength curve so 30-55% already makes an empty living room sound dramatically dry & close-mic'd
-        const float wetBlend = std::pow(amount, 0.65f);
-        float finalGain = (1.0f - wetBlend) + wetBlend * smoothed;
+        if (applyNoiseProfile) {
+            float nSmoothF = rawNoiseGain[k];
+            if (k > 0 && k < kDrBins - 1) {
+                nSmoothF = 0.22f * rawNoiseGain[k - 1] + 0.56f * rawNoiseGain[k] + 0.22f * rawNoiseGain[k + 1];
+            }
+            const float nCoeff = (nSmoothF > customNoiseGainSmooth_[k]) ? 0.42f : 0.72f;
+            float nSmoothed = nCoeff * customNoiseGainSmooth_[k] + (1.0f - nCoeff) * nSmoothF;
+            customNoiseGainSmooth_[k] = nSmoothed;
+            finalGain *= nSmoothed;
+        }
         spec[k] *= finalGain;
         if (k > 0 && k < kDrBins - 1) {
             spec[kDrFftSize - k] *= finalGain;
@@ -826,18 +966,19 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
 
     const bool calibActive = (calibPhase_ == CalibPhase::KeyboardStep || calibPhase_ == CalibPhase::VoiceStep);
     const bool gameEco = params_.forceLightweightRnnoise.load(std::memory_order_relaxed);
-    telemetry_.gameEcoActive.store(aiOn && (engineMode == AiDenoiseEngine::DeepFilterNet3) && gameEco,
-                                   std::memory_order_relaxed);
+    const bool engineUsesDf = (engineMode == AiDenoiseEngine::DeepFilterNet3 || engineMode == AiDenoiseEngine::KlaraHybrid);
+    telemetry_.gameEcoActive.store(aiOn && engineUsesDf && gameEco, std::memory_order_relaxed);
 
     // Safe one-time load for DeepFilterNet3 (NEVER call FreeLibrary on toggle -> 100% crash-proof!)
     // In Game Eco mode, DeepFilterNet3 is bypassed in favor of ultra-light RNNoise (~1% single-core CPU).
-    const bool wantDeepFilter = aiOn && (engineMode == AiDenoiseEngine::DeepFilterNet3) && !gameEco;
+    const bool wantDeepFilter = aiOn && engineUsesDf && !gameEco;
     if (wantDeepFilter && !deepFilter_.isLoaded() && !dfInitAttempted_) {
         dfInitAttempted_ = true;
         deepFilter_.init(kSampleRate);
         telemetry_.deepFilterActive.store(deepFilter_.isLoaded(), std::memory_order_relaxed);
     }
     const bool useDeepFilter = wantDeepFilter && deepFilter_.isLoaded();
+    const bool useHybrid = useDeepFilter && (engineMode == AiDenoiseEngine::KlaraHybrid);
     telemetry_.deepFilterActive.store(useDeepFilter, std::memory_order_relaxed);
 
     stageBufA_.resize(static_cast<size_t>(numSamples));
@@ -878,10 +1019,46 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
                 float rawRms = std::sqrt(rawSumSq / static_cast<float>(kRnnFrameSize));
                 lastFrameRawRms_ = rawRms * inputGain;
 
-                float rnnStr = (aiOn && !useDeepFilter) ? aiStrength : 0.0f;
+                // In Pure RNNoise, Game-Eco, OR Klara Hybrid mode, run RNNoise denoising on the exact same VAD pass (0% extra CPU!)
+                float rnnStr = (aiOn && (!useDeepFilter || useHybrid)) ? aiStrength : 0.0f;
                 lastVadProb_ = rnnoise_process_frame_ex(rnnState_, rnnOutBuf_.data(), rnnInBuf_.data(), rnnStr);
                 telemetry_.vadProb.store(lastVadProb_, std::memory_order_relaxed);
                 rnnPos_ = 0;
+
+                // Acoustic Near/Far Distance & SNR hysteresis detector for Klara Pure Single-Engine Hybrid Switch
+                if (useHybrid) {
+                    if (lastVadProb_ < 0.25f) {
+                        const float nf = clampf(lastFrameRawRms_, 0.0002f, 0.06f);
+                        hybridNoiseFloor_ += ((nf < hybridNoiseFloor_) ? 0.08f : 0.025f) * (nf - hybridNoiseFloor_);
+                    } else if (lastVadProb_ >= 0.55f && lastFrameRawRms_ >= 0.0012f) {
+                        hybridSpeechEnv_ += ((lastFrameRawRms_ > hybridSpeechEnv_) ? 0.18f : 0.06f) *
+                                            (lastFrameRawRms_ - hybridSpeechEnv_);
+                        const float speechDb = 20.0f * std::log10(hybridSpeechEnv_ + 1e-6f);
+                        const float snrDb    = 20.0f * std::log10((hybridSpeechEnv_ + 1e-6f) / (hybridNoiseFloor_ + 1e-6f));
+                        // Wide hysteresis band prevents mid-word flapping:
+                        //   Near mic (speech >= -24.5 dBFS && SNR >= 14.5 dB for 140ms) -> 100% pure DeepFilterNet3
+                        //   Far mic  (speech <= -31.0 dBFS || SNR <= 10.5 dB for 180ms) -> 100% pure RNNoise
+                        if (!hybridUseRnn_) {
+                            if (speechDb <= -31.0f || snrDb <= 10.5f) {
+                                if (++hybridSwitchHold_ >= 18) {
+                                    hybridUseRnn_ = true;
+                                    hybridSwitchHold_ = 0;
+                                }
+                            } else {
+                                hybridSwitchHold_ = 0;
+                            }
+                        } else {
+                            if (speechDb >= -24.5f && snrDb >= 14.5f) {
+                                if (++hybridSwitchHold_ >= 14) {
+                                    hybridUseRnn_ = false;
+                                    hybridSwitchHold_ = 0;
+                                }
+                            } else {
+                                hybridSwitchHold_ = 0;
+                            }
+                        }
+                    }
+                }
 
                 // Track consecutive voiced 10ms frames to block single-frame keyboard/mouse false opens
                 // while allowing gentle far-distance sustained speech (rawRms >= -48 dBFS) to open cleanly!
@@ -979,7 +1156,32 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
     }
 
     if (aiOn) {
-        if (useDeepFilter) {
+        if (useHybrid) {
+            // Klara Pure Single-Engine Hybrid Switch (0ms differential latency: DF3 = 960, RNNoise = 960):
+            // Keeps BOTH engines hot so switching never glitches, outputs 100% pure DF3 (near) OR 100% pure RNNoise (far)
+            // with ZERO continuous waveform summing (eliminates comb filtering & robotic phase distortion completely!).
+            hybridDfBuf_.resize(static_cast<size_t>(numSamples));
+            deepFilter_.process(stageBufA_.data(), hybridDfBuf_.data(), numSamples, aiStrength, 1.0f);
+
+            const float targetFade = hybridUseRnn_ ? 1.0f : 0.0f;
+            constexpr float kSwitchStep = 1.0f / 1200.0f; // 25.0 ms smooth crossfade ONLY during near<->far switch
+            for (int i = 0; i < numSamples; ++i) {
+                if (hybridCrossfade_ < targetFade) {
+                    hybridCrossfade_ = std::min(targetFade, hybridCrossfade_ + kSwitchStep);
+                } else if (hybridCrossfade_ > targetFade) {
+                    hybridCrossfade_ = std::max(targetFade, hybridCrossfade_ - kSwitchStep);
+                }
+                const float rnnSample = stageBufB_[i];
+                const float dfSample  = hybridDfBuf_[i];
+                if (hybridCrossfade_ <= 0.0001f) {
+                    stageBufB_[i] = dfSample;
+                } else if (hybridCrossfade_ >= 0.9999f) {
+                    stageBufB_[i] = rnnSample;
+                } else {
+                    stageBufB_[i] = dfSample * (1.0f - hybridCrossfade_) + rnnSample * hybridCrossfade_;
+                }
+            }
+        } else if (useDeepFilter) {
             deepFilter_.process(stageBufA_.data(), stageBufB_.data(), numSamples, aiStrength);
         }
     } else {
@@ -1181,13 +1383,14 @@ void DspEngine::processBlock(const float* inputMono, float* outStereo, int numSa
             sig = lowVoice + highBand * clickGainSmooth_;
         }
 
-        // Stage 4: Long-Window Multi-Band Room Echo Removal (De-Reverb, before Compressor)
-        if (dereverbAmt > 0.01f && !screamActiveNow) {
+        // Stage 4: Long-Window Multi-Band Room Echo Removal + Learned Custom Noise Spectral Profile (before Compressor)
+        const bool customNoiseOn = customNoiseEnabled_.load(std::memory_order_acquire);
+        if ((dereverbAmt > 0.01f || customNoiseOn) && !screamActiveNow) {
             drInRing_[(kDrFftSize - kDrHopSize) + drHopPos_] = sig;
             float dereverbed = drReadyOut_[drHopPos_];
             ++drHopPos_;
             if (drHopPos_ >= kDrHopSize) {
-                processDereverbFrame(dereverbAmt);
+                processDereverbFrame(dereverbAmt, customNoiseOn);
                 for (int k = 0; k < kDrFftSize - kDrHopSize; ++k) {
                     drInRing_[k] = drInRing_[k + kDrHopSize];
                 }

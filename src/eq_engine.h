@@ -1,5 +1,7 @@
 #pragma once
 
+#include "app_config.h"
+
 #include <string>
 #include <vector>
 
@@ -29,19 +31,19 @@ public:
     std::vector<std::wstring> listLocalProfileFiles() const;
 
     // Writes the selected local EQ file contents to active backend (KlaraAPO live_eq.txt or EAPO config.txt)
-    bool applyLocalProfile(const std::wstring& localFileName, bool isEnglish, std::wstring& outError, bool forceWrite = false);
+    bool applyLocalProfile(const std::wstring& localFileName, AppLang lang, std::wstring& outError, bool forceWrite = false);
 
     // Live-applies unsaved EQ text content directly for real-time auditioning
-    bool applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, bool isEnglish, std::wstring& outError);
+    bool applyLiveContent(const std::wstring& labelName, const std::string& contentUtf8, AppLang lang, std::wstring& outError);
 
     // Bypasses EQ -> 100% bit-transparent raw headphone/speaker sound
-    bool applyBypass(bool isEnglish, std::wstring& outError, bool forceWrite = false);
+    bool applyBypass(AppLang lang, std::wstring& outError, bool forceWrite = false);
 
     const std::wstring& lastAppliedProfile() const { return lastApplied_; }
     void clearCache() { lastApplied_.clear(); }
 
 private:
-    bool writeTargetPayload(const std::string& payloadUtf8, bool isEnglish, std::wstring& outError) const;
+    bool writeTargetPayload(const std::string& payloadUtf8, AppLang lang, std::wstring& outError) const;
     void ensureEapoBackupOnce() const;
 
     std::wstring localProfilesDir_;

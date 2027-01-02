@@ -14,7 +14,8 @@ namespace klara {
 
 enum class AiDenoiseEngine : int {
     DeepFilterNet3 = 0, // Pro 48kHz DeepFilterNet3 (via deep_filter_ladspa.dll)
-    Rnnoise = 1         // Ultra-lightweight built-in RNNoise (~3MB RAM)
+    Rnnoise = 1,        // Ultra-lightweight built-in RNNoise (~3MB RAM)
+    KlaraHybrid = 2     // Klara Adaptive Hybrid: Near-mic DF3 + Far-mic RNNoise delay-aligned split-band fusion
 };
 
 enum class FunVoiceMode : int {
@@ -94,6 +95,14 @@ struct DspTelemetry {
     std::atomic<float> calibRecommendedDereverb{0.30f};
 };
 
+struct NoiseProfileInfo {
+    bool active = false;
+    bool hasProfile = false;
+    float floorDb = -72.0f;
+    float dominantHz = 0.0f;
+    float recommendedAi = 0.60f;
+};
+
 class DspEngine {
 public:
     static constexpr int kSampleRate = 48000;
@@ -113,6 +122,15 @@ public:
     void releaseHeavyResources();
 
     void processBlock(const float* inputMono, float* outStereo, int numSamples);
+
+    // Exact live algorithmic latency in samples (for sample-accurate click-free A/B audition dry alignment)
+    int getAuditionLatencySamples() const;
+
+    // Custom Environmental Noise Fingerprint (1024-pt STFT Welch power spectrum; RAM-only, 0% overhead when off)
+    NoiseProfileInfo learnNoiseProfileFromPcm(const std::vector<float>& monoPcm);
+    void setCustomNoiseProfileEnabled(bool enabled);
+    void clearNoiseProfile();
+    NoiseProfileInfo getNoiseProfileInfo() const;
 
     DspParams& params() { return params_; }
     const DspTelemetry& telemetry() const { return telemetry_; }
@@ -176,7 +194,7 @@ private:
     };
 
     void finalizeCalibration();
-    void processDereverbFrame(float amount);
+    void processDereverbFrame(float amount, bool applyNoiseProfile);
     float processFunVoiceEffect(float x, FunVoiceMode mode, float amount);
     float processDualTapPitch(float x, float ratio, double winLenSamples = 960.0);
     float processWsolaPitchUp(float x, float ratio, int grainLen = 960);
@@ -257,6 +275,25 @@ private:
     std::array<float, kDrBins> drLateRev_{};
     std::array<float, kDrBins> drPrevGain_{};
     std::array<float, kDrBins> drPrevCurP_{};
+
+    // Learned Environmental Noise Spectral Profile (4s ambient sample -> 513-bin Wiener floor suppression)
+    std::atomic<bool> customNoiseHasProfile_{false};
+    std::atomic<bool> customNoiseEnabled_{false};
+    std::atomic<float> customNoiseFloorDb_{-72.0f};
+    std::atomic<float> customNoiseDomHz_{0.0f};
+    std::atomic<float> customNoiseRecAi_{0.60f};
+    std::array<float, kDrBins> customNoisePower_{};
+    std::array<float, kDrBins> customNoiseGainSmooth_{};
+
+    // Klara Adaptive Hybrid Engine: 0ms latency-matched pure single-engine switch (Near = 100% DF3, Far = 100% RNNoise)
+    // Empirically both DF3 LADSPA and RNNoise share exact 960-sample (20.00ms) latency -> zero comb filtering / zero robotic phasing!
+    static constexpr int kHybridLatencySamples = 960;
+    std::vector<float> hybridDfBuf_;
+    float hybridNoiseFloor_ = 0.0015f;
+    float hybridSpeechEnv_ = 0.05f;
+    bool  hybridUseRnn_ = false;      // Hysteresis-latched pure engine (false = 100% DF3, true = 100% RNNoise)
+    int   hybridSwitchHold_ = 0;      // Consecutive 10ms speech frames confirming near<->far switch
+    float hybridCrossfade_ = 0.0f;    // 0.0 = 100% DF3, 1.0 = 100% RNNoise (only glides during 25ms switch!)
 
     // Vocal Chain Filters: HPF, 3-band Voice Color EQ, De-Esser sidechain, Reverb HPF
     Biquad hpf_;

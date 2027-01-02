@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 
@@ -188,7 +189,7 @@ void DeepFilterLoader::shutdown() {
     loaded_ = false;
 }
 
-void DeepFilterLoader::process(const float* inMono, float* outMono, int numSamples, float strength) {
+void DeepFilterLoader::process(const float* inMono, float* outMono, int numSamples, float strength, float pfScale) {
     if (!loaded_ || !impl_ || numSamples <= 0) {
         if (inMono != outMono && numSamples > 0) {
             std::memcpy(outMono, inMono, static_cast<size_t>(numSamples) * sizeof(float));
@@ -197,11 +198,19 @@ void DeepFilterLoader::process(const float* inMono, float* outMono, int numSampl
     }
 
     strength = std::clamp(strength, 0.0f, 1.0f);
+    pfScale  = std::clamp(pfScale, 0.0f, 1.0f);
     // Perceptually smooth logarithmic mapping (dB): gentle at 20-40% (preserves far speech),
     // clean balanced at 55-75%, full broadcast isolation at 90-100%.
-    impl_->attenLim = (strength >= 0.99f) ? 99.5f : (100.0f * std::pow(strength, 1.55f));
-    // Post-filter beta (0.0 .. 0.042) cleans crisp residual keyboard/mouse transients
-    impl_->pfBeta = 0.042f * std::pow(strength, 1.25f);
+    // Quantize/debounce control port updates so upstream deep_filter_ladspa.dll never stalls its Rust worker
+    // syncing micro-changes on every 10ms frame (e.g. during Klara Hybrid near/far adaptation).
+    const float targetAtten = (strength >= 0.99f) ? 99.5f : std::max(1.0f, 100.0f * std::pow(strength, 1.55f));
+    const float targetPf    = 0.042f * std::pow(strength, 1.25f) * pfScale;
+    if (std::fabs(targetAtten - impl_->attenLim) >= 1.5f) {
+        impl_->attenLim = targetAtten;
+    }
+    if (std::fabs(targetPf - impl_->pfBeta) >= 0.004f) {
+        impl_->pfBeta = targetPf;
+    }
 
     impl_->inScratch.assign(inMono, inMono + numSamples);
     impl_->outScratch.resize(static_cast<size_t>(numSamples));

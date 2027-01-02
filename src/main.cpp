@@ -129,7 +129,7 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE, PWSTR lpCmdLine, int) {
         klara::TrayApp app(hInstance);
         if (!testVersionOverride.empty()) app.setVersionOverride(testVersionOverride);
         if (!exportShotsDir.empty()) {
-            if (app.init(true)) {
+            if (app.init(true, true)) {
                 exitCode = app.exportLocalizedScreenshots(exportShotsDir) ? 0 : 1;
             } else {
                 exitCode = 1;
